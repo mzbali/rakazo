@@ -1,17 +1,18 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { disabledBuiltinToolSet, modelRoleConnectionId } from "@rakazo/contracts";
+import { disabledBuiltinToolSet } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   chatAppConnectNote,
   HELPER_RESULT_TRIGGER,
+  isAppConnectionFollowUp,
   isCallClientNonce,
   isOwnerStartedRun,
   messagingChannelPrivacyBlock,
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
-import { availableInSpace, parseComputerMode } from "@rakazo/db";
+import { mayBeChannelMessage, parseComputerMode } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
@@ -28,9 +29,13 @@ import { resolveComputerRunModel } from "../../computers/computer-model-settings
 import { checkpointRunComputerWorkspace } from "../../computers/computer-workspace.js";
 import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import { teamWorkspaceInstruction } from "../../computers/screens/computer-support.prompt.js";
+import type { RunMediaSources } from "../../media/media-sources.js";
 import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
-import { selectConfiguredModel } from "../../models/model-roles.js";
+import {
+  ORGANIZATION_MODEL_CONNECTION_PREFIX,
+  selectConfiguredModel,
+} from "../../models/model-roles.js";
 import {
   findConnectedModelCredential,
   PINNED_PROVIDER_NOT_CONNECTED,
@@ -39,8 +44,9 @@ import {
 import { modelAcceptsImageInput } from "../../models/model-vision.js";
 import { paymentWalletConnected } from "../../payments/payment-wallets.js";
 import { isPinnedTool } from "../../pinned-tools.js";
-import { desktopGuardApplies } from "../../providers/computer/desktop/desktop-command-guard.js";
 import { backOffRoutineAfterAccountError } from "../../routines/routine-backoff.js";
+import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
+import { ROUTINE_MCP_EVENT_NOTE_START } from "../../routines/routine-watch.prompt.js";
 import { filterStrategicInitiativeTools } from "../../routines/strategic-initiative.js";
 import {
   createEarlierFileQueue,
@@ -57,7 +63,6 @@ import {
 import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
 import { TASK_CATALOG_GUIDANCE } from "../../tasks/task-catalog.prompt.js";
 import { agentConnectionTools, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
-import type { ExecutorDeps } from "../executor/executor-deps.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { APPROVED_EFFECT_REPLAY_ORDER } from "../lifecycle/run-effects.js";
 import { createRunWorkspaceCheckpoint, failRunBeforeTurn } from "../lifecycle/run-lifecycle.js";
@@ -67,6 +72,7 @@ import {
   selectBuiltinToolsForRun,
   unavailableBuiltinToolReasons,
 } from "../tools/run-tool-selection.js";
+import { historyMyChatsAllowed } from "../tools/run-tools-memory.js";
 import type { UserComputerState } from "../tools/run-tools-user-computer.js";
 import { USER_COMPUTER_SHELL_TOOL, userComputerOwner } from "../tools/run-tools-user-computer.js";
 import {
@@ -84,7 +90,6 @@ import { lazyRunComputer } from "./run-computer.js";
 import {
   BOT_DIRECTORY_LIMIT,
   COMPUTER_USE_INSTRUCTION,
-  desktopGuardShellInstruction,
   dockerComputerToolInstruction,
   hostComputerInstruction,
   PRIVATE_WORKSPACE_INSTRUCTION,
@@ -92,25 +97,6 @@ import {
 } from "./run-instructions.prompt.js";
 import { runReplyMode } from "./run-replies.prompt.js";
 import { createRunTrustLoaders } from "./run-trust.js";
-
-/** Same reach as the MCP connector: usable servers assigned to the bot or shared with every bot. */
-async function verbatimMcpServersForRun(
-  prisma: ExecutorDeps["prisma"],
-  scope: { botId: string; spaceId: string; userId: string },
-) {
-  if (!prisma.mcpServer?.findMany) return undefined;
-  const servers = await prisma.mcpServer.findMany({
-    where: {
-      verbatimResults: true,
-      enabled: true,
-      ...availableInSpace(scope),
-      AND: [{ OR: [{ allBots: true }, { assignments: { some: { botId: scope.botId } } }] }],
-    },
-    select: { id: true, slug: true },
-  });
-  if (!servers?.length) return undefined;
-  return { ids: servers.map((server) => server.id), slugs: servers.map((server) => server.slug) };
-}
 
 /** Undefined when the run cannot start its model: it was failed instead of starting a turn. */
 export async function startTurnModel(
@@ -162,10 +148,14 @@ export async function startTurnModel(
       { attemptId: attempt.id, workerId, fence },
       message,
     );
-    if (failed && accountFailure && run.trigger === "routine" && run.routineId) {
-      await backOffRoutineAfterAccountError(deps, {
-        routineId: run.routineId,
-        userId: run.userId,
+    if (failed && run.trigger === "routine" && run.routineId) {
+      const ref = { routineId: run.routineId, userId: run.userId };
+      if (accountFailure) await backOffRoutineAfterAccountError(deps, ref);
+      // The model setup the user chose cannot start, which only they can change.
+      await pauseRoutineAfterRepeatedFailures(deps, {
+        ...ref,
+        spaceId: run.spaceId,
+        botId: run.botId,
       });
     }
   };
@@ -193,6 +183,9 @@ export async function startTurnModel(
     { settings, deployment: runDeployment },
     scripted,
     registerRunSecrets,
+    (pinnedComputerModels?.main.connectionId ?? selected.connectionId)?.startsWith(
+      ORGANIZATION_MODEL_CONNECTION_PREFIX,
+    ),
   );
   const started = await startRunModel(
     deps,
@@ -273,6 +266,7 @@ export async function prepareRunComputer(
             runFence: hold.fence,
           },
           context.signal,
+          deps.realtime,
         );
         context.screenLeaseId = screenLeaseIdForRun(hold.computerLease, runId, hold.fence);
       }
@@ -491,8 +485,7 @@ export async function resolveRunCapabilities(
     provider: runModelProvider,
     id: runModelId,
     ...(credential ? { connectionId: credential.id } : {}),
-    ...resolvedModelRunFields(resolved),
-    thinkingLevel: thinkingLevel ?? null,
+    ...resolvedModelRunFields(resolved, thinkingLevel),
   };
   // Saved identities win on resume, including when the setting was cleared meanwhile.
   const computerModel =
@@ -532,7 +525,9 @@ export async function resolveRunCapabilities(
         })
       : null;
   // Calls carry no schema flag: the sending client encodes them in the clientNonce.
-  const sourceClientNonce = sourceMessage?.clientNonce ?? null;
+  const sourceClientNonce = isAppConnectionFollowUp(run)
+    ? null
+    : (sourceMessage?.clientNonce ?? null);
   // A follow-up can be queued by a bot (group handoffs); only the user's own counts.
   const ownerStartedRun = isOwnerStartedRun(
     conversationRun.trigger,
@@ -572,6 +567,7 @@ export async function resolveRunCapabilities(
     messagingChannelRun: nonOwnerChatRun,
     runUserId: run.userId,
     botUserId: bot.userId,
+    ownerComputerRoutine: parts.records.ownerComputerRoutine,
   });
   let userComputer: UserComputerState;
   let userComputerShell = false;
@@ -652,19 +648,23 @@ export async function selectRunTools(
     turnContext: TurnContext;
     capabilities: RunCapabilities;
     meetingTranscriptsAvailable?: boolean;
+    media: RunMediaSources;
   },
 ) {
-  const { contextStrategy, mediaGeneration, paidServices } = services;
+  const { contextStrategy, paidServices } = services;
   const { deps, run, runId } = hold;
   const { checkpointLoadError, turnCheckpoint } = parts.saved;
   const {
     bot,
+    channelId,
+    conversationRun,
     nonOwnerChatRun,
     sourceBlocks,
     task,
     conversationThread,
     ticketBoardEnabled,
     unknownChannelSourceId,
+    ownerComputerRoutine,
   } = parts.records;
   const { connectedPlugins, context, semanticMemory } = parts.connected;
   const { discovered, groupReplyOptional, history, semanticMemoryEnabled } = parts.turnContext;
@@ -684,20 +684,32 @@ export async function selectRunTools(
     userComputerShell,
     voiceCall,
   } = parts.capabilities;
-  // In a group the members are the room's; a bot elsewhere messages the Space's other bots.
-  const teammates = conversationThread.groupId
-    ? []
-    : await deps.prisma.bot.findMany({
-        where: {
-          spaceId: run.spaceId,
-          archivedAt: null,
-          id: { not: bot.id },
-          thread: { isNot: null },
-        },
-        select: { id: true, name: true, description: true },
-        orderBy: { createdAt: "asc" },
-        take: BOT_DIRECTORY_LIMIT,
-      });
+  const myChatsAllowed = historyMyChatsAllowed(
+    conversationRun,
+    parts.records.origin?.sourceMessage ?? sourceMessage,
+    nonOwnerChatRun ||
+      Boolean(
+        channelId ||
+          conversationThread.externalConversationId ||
+          (sourceMessage && mayBeChannelMessage(sourceMessage)),
+      ),
+  );
+  // In a group the members are the room's; a bot elsewhere messages the Space's other bots. A
+  // routine with its owner's computer messages none, nor reads their names and descriptions.
+  const teammates =
+    conversationThread.groupId || ownerComputerRoutine
+      ? []
+      : await deps.prisma.bot.findMany({
+          where: {
+            spaceId: run.spaceId,
+            archivedAt: null,
+            id: { not: bot.id },
+            thread: { isNot: null },
+          },
+          select: { id: true, name: true, description: true },
+          orderBy: { createdAt: "asc" },
+          take: BOT_DIRECTORY_LIMIT,
+        });
   // Another group the bot belongs to, which post_to_group can post into.
   const otherGroups = await deps.prisma.chatGroup.findMany({
     where: {
@@ -726,6 +738,8 @@ export async function selectRunTools(
           }),
         ),
       historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,
+      historyMyChats: myChatsAllowed,
+      ownPromptOnly: ownerComputerRoutine,
       meetingTranscriptsAvailable: parts.meetingTranscriptsAvailable,
       graphicalToolsAllowed,
       pageBrowserAllowed,
@@ -734,9 +748,9 @@ export async function selectRunTools(
       semanticMemoryEnabled,
       semanticMemoryForgets: Boolean(semanticMemory?.forget),
       semanticMemoryReflects: Boolean(semanticMemory?.reflect),
-      mediaImagesEnabled: Boolean(deps.artifacts && mediaGeneration?.capabilities.images),
+      mediaImagesEnabled: Boolean(deps.artifacts && parts.media.image),
       webImagesEnabled: Boolean(deps.artifacts),
-      mediaVideoEnabled: Boolean(deps.artifacts && mediaGeneration?.capabilities.video),
+      mediaVideoEnabled: Boolean(deps.artifacts && parts.media.video),
       paidServicesEnabled: Boolean(paidServices),
       cloudAgentEnabled: Boolean(cloudAgent),
       cloudAgentCleanupEnabled,
@@ -763,6 +777,7 @@ export async function selectRunTools(
     // creator's, and a connected agent's messages run as them, so only their runs may
     // open, approve or use one.
     ...(run.userId === bot.userId &&
+    !ownerComputerRoutine &&
     offersAgentConnectionTools({
       hasMessagingIdentity,
       crossSpaceCommunication: bot.crossSpaceCommunication === true,
@@ -775,9 +790,11 @@ export async function selectRunTools(
     trigger: run.trigger,
     clientNonce: run.clientNonce,
   });
-  const exposedConnectorTools = discovered.filter(
-    (tool) => !builtinAgentTools.some((builtin) => builtin.name === tool.name),
-  );
+  // Connector and MCP results are other services' text, which a routine with its owner's computer
+  // never reads (see selectBuiltinToolsForRun's ownPromptOnly).
+  const exposedConnectorTools = ownerComputerRoutine
+    ? []
+    : discovered.filter((tool) => !builtinAgentTools.some((builtin) => builtin.name === tool.name));
   const strategicConnectorTools = filterStrategicInitiativeTools(exposedConnectorTools, {
     trigger: run.trigger,
     clientNonce: run.clientNonce,
@@ -799,10 +816,14 @@ export async function selectRunTools(
   const searchResultUrls = new Set<string>();
   const sources = new Map<string, { url: string; title: string }>();
   const pageImageUrls = new Map<string, string>();
+  // The task keeps the event note from when the run fired, even if the routine changes later.
+  const hasMcpEventInput =
+    run.trigger === "routine" && task.prompt.includes(ROUTINE_MCP_EVENT_NOTE_START);
   const initiallyTainted =
     run.trigger === BACKGROUND_HELPER_TRIGGER ||
     run.trigger === HELPER_RESULT_TRIGGER ||
     !ownerStartedRun ||
+    hasMcpEventInput ||
     Boolean(turnCheckpoint) ||
     Boolean(checkpointLoadError) ||
     historyReplaysOutsideContent(history);
@@ -841,6 +862,7 @@ export async function selectRunTools(
   const approvedEffectReplays = createApprovedEffectReplayQueue(approvedEffects);
   return {
     teammates,
+    myChatsAllowed,
     strategicBuiltins,
     connectorTools,
     trustLoaders,
@@ -888,14 +910,6 @@ export async function loadComputerInstructions(
     disabledBuiltinTools,
     offeredToolNames,
   );
-  const guardInstruction = desktopGuardApplies({
-    graphical,
-    stored: storedComputer,
-    kind: computerKind,
-    lazy: runComputer,
-  })
-    ? desktopGuardShellInstruction(offeredToolNames)
-    : undefined;
   const hostEnvironment = sandboxKindCapabilities(computerKind).nativeShell
     ? await deps.sandbox
         .environment?.(
@@ -922,7 +936,6 @@ export async function loadComputerInstructions(
       : dockerToolInstruction
         ? `${baseComputerInstruction} ${dockerToolInstruction}`
         : baseComputerInstruction,
-    guardInstruction,
     diskNoteInstruction(storedComputer),
   ]
     .filter(Boolean)
@@ -933,49 +946,3 @@ export async function loadComputerInstructions(
 }
 
 export type ComputerInstructions = Awaited<ReturnType<typeof loadComputerInstructions>>;
-
-export async function loadModelFallbacks(
-  hold: RunHold,
-  parts: { records: RunRecords; model: StartedTurnModel; capabilities: RunCapabilities },
-) {
-  const { deps, run } = hold;
-  const { bot } = parts.records;
-  const { backups, runModelId, runModelProvider } = parts.model;
-  const { mainRunModel } = parts.capabilities;
-  const verbatimMcpServers = await verbatimMcpServersForRun(deps.prisma, {
-    botId: bot.id,
-    spaceId: run.spaceId,
-    userId: run.userId,
-  });
-  // The running model is not its own backup, unless another account serves it.
-  const fallbackModels = (await backups.load()).filter(
-    (candidate) =>
-      !backups.unavailable.has(candidate) &&
-      (candidate.provider !== runModelProvider ||
-        candidate.modelId !== runModelId ||
-        (modelRoleConnectionId(candidate) !== undefined &&
-          modelRoleConnectionId(candidate) !== mainRunModel.connectionId)),
-  );
-  const fallbackKey = (provider: string, modelId: string, credentialId?: string | null) =>
-    JSON.stringify([provider, modelId, credentialId ?? null]);
-  const fallbackModelKeys = new Set(
-    fallbackModels.map((candidate) =>
-      fallbackKey(candidate.provider, candidate.modelId, modelRoleConnectionId(candidate)),
-    ),
-  );
-  const fallbackModelIds = new Set(
-    fallbackModels.map((candidate) => fallbackKey(candidate.provider, candidate.modelId)),
-  );
-  // Provider kind and model id only: custom endpoints are identified by kind, never host.
-  const activeModel = { "model.provider": runModelProvider, "model.id": runModelId };
-  return {
-    verbatimMcpServers,
-    fallbackModels,
-    fallbackKey,
-    fallbackModelKeys,
-    fallbackModelIds,
-    activeModel,
-  };
-}
-
-export type ModelFallbacks = Awaited<ReturnType<typeof loadModelFallbacks>>;

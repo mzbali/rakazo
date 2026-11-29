@@ -252,7 +252,15 @@ export function Diagram({
   const focusId = named ?? diagramFocusId(layout.nodes);
   if (!layout.nodes.length) return null;
   const drawn = drawEdges(layout.edges, horizontal, layout.width);
-
+  // A long edge label can reach past the nodes, so the view widens to keep it on screen.
+  let minX = -pad;
+  let maxX = layout.width + pad;
+  for (const edge of drawn) {
+    if (!edge.labelBox) continue;
+    minX = Math.min(minX, Math.floor(edge.labelBox.x - pad));
+    maxX = Math.max(maxX, Math.ceil(edge.labelBox.x + edge.labelBox.width + pad));
+  }
+  const width = maxX - minX;
   const name = (id: string) => layout.nodes.find((node) => node.id === id)?.label ?? id;
   const description = [
     layout.nodes.map((node) => node.label).join(", "),
@@ -268,11 +276,11 @@ export function Diagram({
     <div className="rk-diagram rk-frame" ref={measured.ref}>
       <svg
         role="img"
-        viewBox={`${-pad} ${-pad} ${layout.width + pad * 2} ${layout.height + pad * 2}`}
+        viewBox={`${minX} ${-pad} ${width} ${layout.height + pad * 2}`}
         // Below 85% its text gets too small to read, so a narrow column scrolls it instead.
         style={{
-          maxWidth: layout.width + pad * 2,
-          minWidth: Math.round((layout.width + pad * 2) * 0.85),
+          maxWidth: width,
+          minWidth: Math.round(width * 0.85),
         }}
       >
         <title>{description}</title>

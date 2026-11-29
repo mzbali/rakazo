@@ -11,7 +11,7 @@ import {
 } from "../../integrations/connector-safety.js";
 import { mcpAppViewArguments, mcpAppViewResult } from "../../mcp/mcp-app.js";
 import { addMcpServerFromTool, removeMcpServerFromTool } from "../../mcp/mcp-server-tool.js";
-import { serviceCallFromTool, serviceSearchFromTool } from "../../payments/paid-service-tools.js";
+import { serviceCallFromTool } from "../../payments/paid-service-tools.js";
 import { collectLogIds } from "../../providers/integration/composio/composio-connector.js";
 import { postSavedWebImage, saveWebImages } from "../../save-web-images.js";
 import { storeMcpAppHtml } from "../../storage/thread-artifacts.js";
@@ -185,7 +185,12 @@ export const integrationTools: ToolHandlers = {
   async web_fetch(ctx, call) {
     const { context } = ctx;
     const { args } = call;
-    const found = await webFetchFromTool(ctx.providers.web, context, args);
+    const found = await webFetchFromTool(
+      ctx.providers.web,
+      context,
+      args,
+      ctx.computer.modelSeesImages,
+    );
     // A fetched page is a source. It is not a search result, so fetching another page still asks.
     if (isFetchedPage(found) && ctx.trust.sources) {
       recordRunSource(
@@ -194,10 +199,10 @@ export const integrationTools: ToolHandlers = {
         typeof found.title === "string" ? found.title : "",
       );
     }
-    if ("image" in found) {
+    if ("pageImage" in found) {
       rememberFetchedPageImage(
         ctx.trust.pageImageUrls,
-        found.image,
+        found.pageImage,
         isFetchedPage(found) ? found.url : undefined,
       );
     }
@@ -220,20 +225,6 @@ export const integrationTools: ToolHandlers = {
         },
         save: (image) => postSavedWebImage(ctx, call, image),
       }),
-    );
-  },
-  async service_search(ctx, call) {
-    const provider = ctx.providers.paidServices;
-    if (!provider || !paidServicesOffered(ctx)) {
-      return call.finish({ error: "Paid services are unavailable." });
-    }
-    return call.finish(
-      await serviceSearchFromTool(
-        provider,
-        ctx.context,
-        call.args,
-        await modelCreditBillingEnabled(ctx.deps),
-      ),
     );
   },
   async service_call(ctx, call) {

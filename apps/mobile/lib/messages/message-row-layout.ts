@@ -20,10 +20,12 @@ export function messageRowLayout(
   },
 ) {
   const wideAsk = blocks.some(isSecretAskBlock);
-  const full = wideAsk || isCenteredAgentEvent(blocks);
+  const centered = isCenteredAgentEvent(blocks);
+  const full = wideAsk || centered;
   const fillsBubble = blocks.some(
     (block) =>
       block.kind === "app_connect" ||
+      block.kind === "feedback_receipt" ||
       block.kind === "mcp_approval" ||
       block.kind === "tool_question" ||
       block.kind === "app" ||
@@ -40,8 +42,6 @@ export function messageRowLayout(
         !block.instructionUpdate &&
         !block.settingsUpdate),
   );
-  // A routine row is one centered line, so its menu host spans the column instead of the text.
-  const routineRow = blocks.some((block) => block.kind === "routine_event");
   const gutter = activityBotId ? (inGroup ? 28 : 36) : 0;
   const content = columnWidth - COLUMN_PADDING - gutter;
   // A bot answer is one column beside its avatar. User bubbles stay capped.
@@ -52,17 +52,18 @@ export function messageRowLayout(
     return {
       width: full || !activityBotId ? "100%" : undefined,
       maxWidth: full || !activityBotId ? "100%" : undefined,
-      menuFullWidth: wideAsk || fillsBubble || prose || routineRow,
-      menuMaxWidth: isCenteredAgentEvent(blocks) ? columnWidth - COLUMN_PADDING : content,
+      menuFullWidth: wideAsk || fillsBubble || prose || centered,
+      menuMaxWidth: centered ? columnWidth - COLUMN_PADDING : content,
     } as const;
   }
   return {
     width: full ? "100%" : fillsBubble && !activityBotId ? "90%" : undefined,
     maxWidth: full ? "100%" : activityBotId ? undefined : "90%",
-    menuFullWidth: wideAsk || fillsBubble || routineRow,
+    // A centered event is one line, so its menu host spans the column instead of the text.
+    menuFullWidth: wideAsk || fillsBubble || centered,
     menuMaxWidth: wideAsk
       ? content
-      : isCenteredAgentEvent(blocks)
+      : centered
         ? columnWidth - COLUMN_PADDING
         : activityBotId
           ? content

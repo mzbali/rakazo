@@ -4,8 +4,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CALENDAR_CSS, DayView, MonthView, parseDay, WeekView } from "./calendar.js";
+import { TextLink } from "./controls.js";
 import { HostBridgeContext } from "./host-bridge.js";
-import { Audio, aspectRatio, Gallery, Image, MEDIA_CSS, Video } from "./media.js";
+import { Audio, aspectRatio, Gallery, Image, setPageImages, Video } from "./media.js";
+import { MEDIA_CSS } from "./media-styles.js";
 import {
   Avatar,
   AvatarStack,
@@ -37,6 +39,7 @@ beforeEach(() => {
   Element.prototype.scrollTo ??= () => {};
 });
 afterEach(() => {
+  setPageImages(undefined);
   host.remove();
   document.documentElement.removeAttribute("data-reply");
   vi.restoreAllMocks();
@@ -75,6 +78,25 @@ describe("media", () => {
       '[data-inline] .rk-grid>.rk-figure[data-stored-photo] .rk-picture img:not([data-fit="cover"]){object-fit:contain}',
     );
     expect(MEDIA_CSS).not.toContain("width:96px");
+  });
+
+  it("shows a picture the host read for its name, and leaves out names it has none for", () => {
+    setPageImages({ hotel: PNG, script: "javascript:alert(1)" });
+    render(
+      <>
+        <Image src="image:hotel" alt="Hotel" />
+        <Image src="image:script" alt="Not a picture" />
+        <Image src="image:missing" alt="Missing" />
+        <Image src="image:constructor" alt="Prototype" />
+        <Gallery photos={[{ src: "image:hotel", alt: "Lobby" }, { src: "image:missing" }]} />
+        <ProductCard title="Quay Hotel" photos={["image:hotel", "image:missing"]} />
+      </>,
+    );
+    expect(all("img").map((img) => [img.getAttribute("src"), img.getAttribute("alt")])).toEqual([
+      [PNG, "Hotel"],
+      [PNG, "Lobby"],
+      [PNG, "Quay Hotel"],
+    ]);
   });
 
   it("shows only embedded pictures and sound, never a network address", () => {
@@ -126,6 +148,20 @@ describe("media", () => {
     expect(q("video")).toBeNull();
     act(() => root.render(<Video src="data:video/webm;base64,Qg==" />));
     expect(q("video")).not.toBeNull();
+    act(() => root.unmount());
+  });
+
+  it("restores the placeholder when replacing an already drawn picture", () => {
+    const root = createRoot(host.appendChild(document.createElement("div")));
+    const loading = () => q(".rk-picture")!.hasAttribute("data-loading");
+    act(() => root.render(<Image src={PNG} alt="Harbour" />));
+    act(() => q("img")!.dispatchEvent(new Event("load")));
+    act(() => root.render(<Image src={PNG} alt="Updated" />));
+    expect(loading()).toBe(false);
+    act(() => root.render(<Image src="data:image/png;base64,QQ==" alt="Updated" />));
+    expect(loading()).toBe(true);
+    act(() => q("img")!.dispatchEvent(new Event("load")));
+    expect(loading()).toBe(false);
     act(() => root.unmount());
   });
 
@@ -258,6 +294,66 @@ describe("media", () => {
     render(<Gallery photos={[]} />);
   });
 
+  it("enlarges the gallery photo that was clicked", () => {
+    render(
+      <Gallery
+        photos={[
+          { src: PNG, alt: "Lobby" },
+          { src: PNG, alt: "Pool" },
+        ]}
+      />,
+    );
+    click(q('button[aria-label="Enlarge Pool"]'));
+    expect(q('[role="dialog"]')?.getAttribute("aria-label")).toBe("Pool");
+  });
+
+  it("moves focus with the photo when arrow keys step from a focused photo", () => {
+    render(<Gallery photos={["A", "B"].map((alt) => ({ src: PNG, alt }))} />);
+    const photo = q<HTMLButtonElement>('button[aria-label="Enlarge A"]')!;
+    photo.focus();
+    act(() => {
+      photo.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Enlarge B");
+  });
+
+  it("enlarges a photo inside a link without opening the link", () => {
+    render(
+      <TextLink href="https://example.com">
+        <Gallery photos={[{ src: PNG, alt: "Lobby" }]} />
+      </TextLink>,
+    );
+    click(q('button[aria-label="Enlarge Lobby"]'));
+    expect(q('[role="dialog"]')).not.toBeNull();
+    expect(posted).toEqual([]);
+  });
+
+  it("hands focus to the photo an arrow brings on screen, so arrow keys carry on", () => {
+    render(<Gallery photos={["A", "B", "C"].map((alt) => ({ src: PNG, alt }))} />);
+    click(q('button[aria-label="Next photo"]'));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Enlarge B");
+    act(() => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Enlarge C");
+  });
+
+  it("steps through a gallery with arrows that leave at either end", () => {
+    render(<Gallery photos={["A", "B", "C"].map((alt) => ({ src: PNG, alt }))} />);
+    const arrows = () => all(".rk-gallery-arrow").map((arrow) => arrow.getAttribute("aria-label"));
+    const current = () => all("button[aria-current]").map((dot) => dot.getAttribute("aria-label"));
+    expect(arrows()).toEqual(["Next photo"]);
+    click(q('button[aria-label="Next photo"]'));
+    click(q('button[aria-label="Next photo"]'));
+    expect(current()).toEqual(["Show photo 3"]);
+    expect(arrows()).toEqual(["Previous photo"]);
+    click(q('button[aria-label="Previous photo"]'));
+    expect(current()).toEqual(["Show photo 2"]);
+    expect(arrows()).toEqual(["Previous photo", "Next photo"]);
+  });
+
   it("keeps a photo marked when the gallery loses the one that was shown", () => {
     const photos = (count: number) =>
       Array.from({ length: count }, (_, index) => ({ src: PNG, alt: `P${index}` }));
@@ -368,6 +464,22 @@ describe("cards and people", () => {
     // The pill says only "View" so it never wraps; the link's name still says what it opens.
     expect(q("a")!.textContent).toBe("View");
     expect(q("a")!.getAttribute("aria-label")).toBe("View Linen shirt");
+  });
+
+  it.each([
+    { store: "Shop", storeMark: undefined, mark: "S" },
+    { store: "🍎 Shop", storeMark: undefined, mark: "🍎" },
+    { store: "𝒜pple Shop", storeMark: undefined, mark: "𝒜" },
+    { store: "Shop", storeMark: "A🍎", mark: "A🍎" },
+    { store: "🇨🇦 Shop", storeMark: undefined, mark: "🇨🇦" },
+    { store: "👩‍💻 Dev", storeMark: undefined, mark: "👩‍💻" },
+    { store: "Shop", storeMark: "🇨🇦🇺🇸🇲🇽", mark: "🇨🇦🇺🇸" },
+  ])("draws a whole store mark, never half a character: $store -> $mark", (row) => {
+    render(<ProductCard {...item} store={row.store} storeMark={row.storeMark} />);
+    const mark = q(".rk-store-mark")!.textContent!;
+    expect(mark).toBe(row.mark);
+    // encodeURIComponent throws on a lone surrogate, so this proves the mark is well formed.
+    expect(() => encodeURIComponent(mark)).not.toThrow();
   });
 
   it("makes a compact card one link and drops products and tiles with nothing to show", () => {

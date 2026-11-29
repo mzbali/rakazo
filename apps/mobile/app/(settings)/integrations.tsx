@@ -1,20 +1,17 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type {
-  CapabilityInstall,
-  Connection,
-  ConnectionCatalogItem,
-  McpServer,
-  McpSourcePreset,
-  PluginMarketplaceEntry,
-} from "@rakazo/contracts";
+import type { CapabilityInstall, ConnectionCatalogItem } from "@rakazo/contracts";
 import { SUBMIT_PLUGIN_URL } from "@rakazo/contracts";
 import {
+  addedMcpEndpoints,
   browsablePlugins,
+  browseMcpPresets,
   buildFeaturedConnectorTiles,
   CONNECTION_CATALOG_PAGE_SIZE,
   catalogItemAccounts,
   catalogItemKey,
+  catalogWithOrganizationConnections,
+  connectionSharingOrganization,
   filterConnectionCatalogItems,
   filterPluginBrands,
   filterPlugins,
@@ -25,17 +22,19 @@ import {
   pluginCategories,
 } from "@rakazo/core";
 import { pluginCategoryLabel } from "@rakazo/i18n/plugin-catalog";
-import type { NativeStackNavigationOptions } from "expo-router";
-import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BotTemplateIcon } from "../../components/bots/bot-template-icon";
 import { AddCustomForm, AddCustomMenu } from "../../components/integrations/add-custom-integration";
-import { ConnectedApps, SavedServerRow } from "../../components/integrations/connected-apps";
+import {
+  ConnectedApps,
+  ConnectionStatus,
+  SavedServerRow,
+} from "../../components/integrations/connected-apps";
 import { ConnectorIcon } from "../../components/integrations/connector-icon";
 import { IntegrationCatalogSearch } from "../../components/integrations/integration-catalog-search";
-import type { ConnectionTool } from "../../components/integrations/integration-detail";
 import { IntegrationDetail } from "../../components/integrations/integration-detail";
 import { PLUGIN_PAGE_SIZE, PluginSection } from "../../components/integrations/integration-plugins";
 import {
@@ -45,139 +44,207 @@ import {
 import { useConnectionActions } from "../../components/integrations/use-connection-actions";
 import { useCustomSourceForm } from "../../components/integrations/use-custom-source-form";
 import { NativeActionButton } from "../../components/native/native-action-button";
-import { MenuPicker } from "../../components/ui/menu-picker";
+import { NativeMenuPicker } from "../../components/native/native-menu-picker";
 import { Chevron } from "../../components/ui/row-accessories";
-import { rpc } from "../../lib/api/api";
+import { selectedSpaceId } from "../../lib/api/api";
+import { useLiveStream } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { loadLastBotId } from "../../lib/inbox/last-bot";
-import type {
-  IntegrationsCacheScope,
-  IntegrationsSnapshot,
-} from "../../lib/integrations/integrations-cache";
-import {
-  integrationsCacheScope,
-  isIntegrationsScopeCurrent,
-  persistedIntegrationsCacheScope,
-  readIntegrationsCache,
-  writeIntegrationsCache,
-} from "../../lib/integrations/integrations-cache";
 import type { PluginParams } from "../../lib/integrations/plugin-marketplace";
 import {
   gitImportParams,
   hasPluginConnector,
+  installedPluginParams,
   managedPluginParams,
-  pluginParams,
 } from "../../lib/integrations/plugin-marketplace";
 import { useSideInsets } from "../../lib/layout/side-insets";
-import { native, useThemedStyles } from "../../lib/native/native";
-import { iosAtLeast } from "../../lib/native/native-controls";
+import { useThemedStyles } from "../../lib/native/native";
+import { useHeaderSearch, useScreenHeader } from "../../lib/navigation/screen-header";
 import { openExternalUrl } from "../../lib/platform/open-url";
+import { queryClient, rpcQuery } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
+import { activeOrganization, useOrganizations } from "../../lib/spaces/organizations";
 
 export default function Integrations() {
   const sideInsets = useSideInsets();
   const router = useRouter();
   // A merged brand's plugin page sends people back here to manage the app's accounts.
   const { app: appToOpen } = useLocalSearchParams<{ app?: string }>();
-  const navigation = useNavigation();
   const styles = useThemedStyles(createIntegrationsStyles);
   const { t } = useLingui();
+  useLiveStream(useIsFocused());
   const { width } = useWindowDimensions();
   const catalogColumns = width >= 480 ? 2 : 1;
-  const [catalog, setCatalog] = useState<ConnectionCatalogItem[]>([]);
-  const [connections, setConnections] = useState<Connection[]>([]);
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(CONNECTION_CATALOG_PAGE_SIZE);
-  const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
-  const [mcpError, setMcpError] = useState<string | null>(null);
-  const [sources, setSources] = useState<CapabilityInstall[]>([]);
-  const [pluginInstalls, setPluginInstalls] = useState<CapabilityInstall[]>([]);
-  const [pluginEntries, setPluginEntries] = useState<PluginMarketplaceEntry[]>([]);
-  const [pluginsState, setPluginsState] = useState<"loading" | "ready" | "partial">("loading");
   const [category, setCategory] = useState("");
   const [pluginCount, setPluginCount] = useState(PLUGIN_PAGE_SIZE);
-  const [sourcePresets, setSourcePresets] = useState<McpSourcePreset[]>([]);
   const [oauthServerId, setOauthServerId] = useState<string | null>(null);
-  const [pending, setPending] = useState<string | null>(null);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [lastBotId, setLastBotId] = useState("");
-  const [catalogReady, setCatalogReady] = useState(false);
   const [labelDrafts, setLabelDrafts] = useState<Record<string, string>>({});
-  const [detailKey, setDetailKey] = useState<{ connectorId: string; slug: string } | null>(null);
-  const [tools, setTools] = useState<ConnectionTool[]>([]);
-  const [toolsLoading, setToolsLoading] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(true);
-  const [toolsTick, setToolsTick] = useState(0);
-  const connectionAttempt = useRef<AbortController | null>(null);
+  const [openApp, setOpenApp] = useState<{
+    connectorId: string;
+    slug: string;
+    spaceId: string | null;
+  } | null>(null);
+  const spaceId = selectedSpaceId();
+  // An app opened in one Space closes on switching to another, with its unsaved label edits.
+  if (openApp && openApp.spaceId !== spaceId) {
+    setOpenApp(null);
+    setLabelDrafts({});
+  }
+  const detailKey = openApp?.spaceId === spaceId ? openApp : null;
 
-  const cacheScope = useRef<IntegrationsCacheScope | null>(null);
-  const snapshot = useRef<IntegrationsSnapshot>({ catalog: [], connections: [] });
-  const mounted = useRef(false);
-  const focusGeneration = useRef(0);
-  const refreshGeneration = useRef(0);
-  const sourcesGeneration = useRef(0);
+  const catalogRead = rpcQuery("connections/catalog");
+  const listRead = rpcQuery("connections/list");
+  const connectionsRead = {
+    ...listRead,
+    queryFn: async (context: Parameters<typeof listRead.queryFn>[0]) => {
+      // The catalog call reconciles connection rows, so they are listed after it answers.
+      await queryClient.fetchQuery({ ...catalogRead, staleTime: 0 });
+      return listRead.queryFn(context);
+    },
+  };
+  const organizationName = connectionSharingOrganization(
+    activeOrganization(useOrganizations().data),
+  );
+  const serversRead = rpcQuery("mcp/servers/list");
+  const installsRead = rpcQuery("capabilities/list");
+  const presetsRead = rpcQuery("capabilities/sourcePresets");
+  const marketplaceRead = rpcQuery("marketplace/catalog", { query: "" });
+  const toolsRead = rpcQuery(
+    "connections/tools",
+    detailKey
+      ? { connectorId: detailKey.connectorId, provider: detailKey.slug }
+      : { connectorId: "", provider: "" },
+  );
+  const catalogQuery = useScreenQuery(catalogRead);
+  const connectionsQuery = useScreenQuery(connectionsRead);
+  const serversQuery = useScreenQuery(serversRead);
+  const installsQuery = useScreenQuery(installsRead);
+  const presetsQuery = useScreenQuery(presetsRead);
+  const marketplaceQuery = useScreenQuery(marketplaceRead);
+  const toolsQuery = useScreenQuery(toolsRead, { enabled: Boolean(detailKey) });
+  const screenQueries = [
+    catalogQuery,
+    connectionsQuery,
+    serversQuery,
+    installsQuery,
+    presetsQuery,
+    marketplaceQuery,
+  ];
+  /** What any change on this screen makes out of date: every list on it, and an app's tools. */
+  const stale = [
+    ...[catalogRead, listRead, serversRead, installsRead, presetsRead, marketplaceRead].map(
+      (read) => read.queryKey,
+    ),
+    toolsRead.queryKey.slice(0, -1),
+  ];
 
-  function applySnapshot(next: IntegrationsSnapshot) {
-    snapshot.current = next;
-    setCatalog(next.catalog);
-    setConnections(next.connections);
-    setCatalogReady(true);
-    setLabelDrafts((current) =>
-      Object.fromEntries(
-        next.connections
-          .filter((row) => row.status === "connected" || row.status === "pending")
-          .map((row) => [row.id, current[row.id] ?? row.displayName]),
-      ),
-    );
+  const connections = connectionsQuery.data ?? [];
+  const catalog = useMemo(
+    () => catalogWithOrganizationConnections(catalogQuery.data ?? [], connectionsQuery.data ?? []),
+    [catalogQuery.data, connectionsQuery.data],
+  );
+  const catalogReady = catalogQuery.data !== undefined && connectionsQuery.data !== undefined;
+  const mcpServers = serversQuery.data ?? [];
+  const installs = installsQuery.data ?? [];
+  const sources = installs.filter(
+    (item) => item.kind === "mcp" || item.kind === "api" || item.kind === "graphql",
+  );
+  const addedEndpoints = addedMcpEndpoints(sources, mcpServers);
+  const pluginInstalls = installs.filter((item) => item.kind === "plugin");
+  // A server without presets (or a failed request) offers none, never another server's.
+  const sourcePresets = presetsQuery.data ?? [];
+  const pluginEntries = marketplaceQuery.data?.entries ?? [];
+  const pluginsState =
+    (!marketplaceQuery.data && !marketplaceQuery.isError) ||
+    (marketplaceQuery.isError && marketplaceQuery.isFetching)
+      ? "loading"
+      : marketplaceQuery.isError || marketplaceQuery.data?.unavailableRegistries.length
+        ? "partial"
+        : "ready";
+  const tools = toolsQuery.data ?? [];
+  const toolsFailed = Boolean(detailKey) && toolsQuery.isError;
+
+  function refresh() {
+    for (const screenQuery of screenQueries) void screenQuery.refetch({ cancelRefetch: false });
   }
 
-  function saveSnapshot(next: IntegrationsSnapshot) {
-    const scope = cacheScope.current;
-    if (!mounted.current || !scope || !isIntegrationsScopeCurrent(scope)) return;
-    // A mutation invalidates any earlier background refresh.
-    refreshGeneration.current += 1;
-    applySnapshot(next);
-    writeIntegrationsCache(scope, next);
+  const {
+    connect,
+    revokeAccount,
+    renameAccount,
+    uninstall,
+    authorizeMcp,
+    stopConnecting,
+    resetFailures,
+    pending: accountPending,
+    failure,
+    mcpFailure,
+    resetMcpFailure,
+  } = useConnectionActions({
+    catalogRead,
+    connectionsRead,
+    stale,
+    connections,
+    labelDrafts,
+    setLabelDrafts,
+    lastBotId,
+    setLastBotId,
+    closeDetail,
+    captureFocus,
+  });
+  const {
+    addOptions,
+    adding,
+    startAdding,
+    startCatalogMcp,
+    pending: sourcePending,
+    formProps,
+  } = useCustomSourceForm({
+    sourcePresets: sourcePresets.filter(({ url }) => !url || !addedEndpoints.has(url)),
+    stale,
+    authorizeMcp,
+    setOauthServerId,
+    captureFocus,
+    onStart: () => closeDetail(),
+    organizationName,
+  });
+  const pending = accountPending ?? sourcePending;
+  const loadFailure = catalogQuery.error ?? connectionsQuery.error;
+  const catalogError =
+    failure ?? (loadFailure ? errorText(loadFailure, t`Could not load integrations`) : null);
+  const mcpError =
+    mcpFailure ??
+    (serversQuery.error ? errorText(serversQuery.error, t`Could not load MCP servers`) : null);
+
+  function retry() {
+    resetFailures();
+    resetMcpFailure();
+    refresh();
   }
 
-  function captureConnectionScope() {
-    const scope = cacheScope.current;
-    const focus = focusGeneration.current;
-    return () => {
-      const current = cacheScope.current;
-      return (
-        !!scope &&
-        !!current &&
-        mounted.current &&
-        focus === focusGeneration.current &&
-        isIntegrationsScopeCurrent(scope) &&
-        scope.userId === current.userId &&
-        scope.spaceId === current.spaceId
-      );
-    };
+  // Counted per focus, so work started before the screen was left never acts on a later visit.
+  const focus = useRef({ shown: false, visit: 0 });
+  function captureFocus() {
+    const visit = focus.current.visit;
+    return () => focus.current.shown && focus.current.visit === visit;
   }
-
-  function updateAccount(row: Connection) {
-    const connections = [
-      ...snapshot.current.connections.filter((entry) => entry.id !== row.id),
-      row,
-    ];
-    saveSnapshot({
-      connections,
-      catalog: snapshot.current.catalog.map((item) =>
-        item.connectorId === row.connectorId && item.slug === row.provider
-          ? {
-              ...item,
-              connected: connections.some(
-                (entry) =>
-                  entry.connectorId === item.connectorId &&
-                  entry.provider === item.slug &&
-                  entry.status === "connected",
-              ),
-            }
-          : item,
-      ),
-    });
-  }
+  useFocusEffect(
+    useCallback(() => {
+      focus.current = { shown: true, visit: focus.current.visit + 1 };
+      let cancelled = false;
+      void loadLastBotId().then((id) => {
+        if (!cancelled) setLastBotId(id);
+      });
+      return () => {
+        cancelled = true;
+        focus.current = { ...focus.current, shown: false };
+        stopConnecting();
+      };
+    }, [stopConnecting]),
+  );
 
   const catalogsReady = integrationCatalogsReady({
     catalogLoaded: catalogReady,
@@ -186,9 +253,25 @@ export default function Integrations() {
     pluginsUnavailable: pluginsState === "partial",
   });
   const featuredTiles = useMemo(() => buildFeaturedConnectorTiles(catalog), [catalog]);
+  const directReady =
+    !catalogQuery.isPending && !installsQuery.isPending && !serversQuery.isPending;
+  const directPresets =
+    category || !directReady
+      ? []
+      : browseMcpPresets(sourcePresets, query).filter(
+          ({ name }) => !catalog.some((item) => item.name.toLowerCase() === name.toLowerCase()),
+        );
   const showFeatured = !query.trim();
   const catalogApps = useMemo(() => filterConnectionCatalogItems(catalog, query), [catalog, query]);
-  const renderedApps = catalogApps.slice(0, visibleCount);
+  const filtering = Boolean(query.trim() || category);
+  // Outside a search, connected apps sit with the rest of what the account has.
+  const browseApps = filtering
+    ? catalogApps
+    : catalogApps.filter((item) => !isCatalogItemConnected(connections, item));
+  const renderedApps = browseApps.slice(0, visibleCount);
+  const connectedCatalog = filtering
+    ? []
+    : catalog.filter((item) => isCatalogItemConnected(connections, item));
   const { plugins, pluginForApp } = useMemo(
     () => browsablePlugins(pluginEntries, catalog),
     [pluginEntries, catalog],
@@ -202,7 +285,6 @@ export default function Integrations() {
     pluginCategoryLabel,
   );
   const pluginMatches = filterPlugins(plugins, query, category || null, pluginCategoryLabel);
-  const filtering = Boolean(query.trim() || category);
   const installedSources = new Set(pluginInstalls.map((install) => install.source));
   const standaloneServers = mcpServers.filter((server) => !server.installId);
   const savedServerMatches =
@@ -227,222 +309,6 @@ export default function Integrations() {
     );
   }, [catalog, detailKey]);
 
-  function clearStaleScope() {
-    if (!cacheScope.current || isIntegrationsScopeCurrent(cacheScope.current)) return;
-    cacheScope.current = null;
-    refreshGeneration.current += 1;
-    sourcesGeneration.current += 1;
-    applySnapshot({ catalog: [], connections: [] });
-    setCatalogReady(false);
-    setSources([]);
-    setPluginInstalls([]);
-    setPluginEntries([]);
-    setPluginsState("loading");
-    setMcpServers([]);
-    setMcpError(null);
-    setDetailKey(null);
-    setLabelDrafts({});
-    setPending(null);
-    connectionAttempt.current?.abort();
-  }
-
-  async function refresh() {
-    const focus = focusGeneration.current;
-    clearStaleScope();
-    let scope: IntegrationsCacheScope;
-    try {
-      scope = await integrationsCacheScope();
-    } catch (reason) {
-      if (!mounted.current || focus !== focusGeneration.current) return;
-      if (cacheScope.current && !isIntegrationsScopeCurrent(cacheScope.current)) {
-        clearStaleScope();
-        return refresh();
-      }
-      throw reason;
-    }
-    if (!mounted.current || focus !== focusGeneration.current) return;
-    if (!isIntegrationsScopeCurrent(scope)) {
-      clearStaleScope();
-      return refresh();
-    }
-    setPluginsState("loading");
-    const previous = cacheScope.current;
-    if (previous && (previous.userId !== scope.userId || previous.spaceId !== scope.spaceId)) {
-      applySnapshot({ catalog: [], connections: [] });
-      setCatalogReady(false);
-      setSources([]);
-      setPluginInstalls([]);
-      setPluginEntries([]);
-      setMcpServers([]);
-      setMcpError(null);
-      setDetailKey(null);
-      setLabelDrafts({});
-      setSourcePresets([]);
-    }
-    cacheScope.current = scope;
-    if (!previous || previous.userId !== scope.userId || previous.spaceId !== scope.spaceId) {
-      const cached = readIntegrationsCache(scope);
-      if (cached) applySnapshot(cached);
-    }
-    const generation = ++refreshGeneration.current;
-    const sourceGeneration = ++sourcesGeneration.current;
-    void rpc("mcp/servers/list")
-      .then((servers) => {
-        if (
-          mounted.current &&
-          focus === focusGeneration.current &&
-          isIntegrationsScopeCurrent(scope) &&
-          sourceGeneration === sourcesGeneration.current
-        ) {
-          setMcpServers(servers);
-          setMcpError(null);
-        }
-      })
-      .catch((reason) => {
-        if (
-          mounted.current &&
-          focus === focusGeneration.current &&
-          isIntegrationsScopeCurrent(scope) &&
-          sourceGeneration === sourcesGeneration.current
-        )
-          setMcpError(errorText(reason, t`Could not load MCP servers`));
-      });
-    void rpc("capabilities/list")
-      .then((installs) => {
-        if (
-          mounted.current &&
-          isIntegrationsScopeCurrent(scope) &&
-          sourceGeneration === sourcesGeneration.current
-        ) {
-          setSources(
-            installs.filter(
-              (item) => item.kind === "mcp" || item.kind === "api" || item.kind === "graphql",
-            ),
-          );
-          setPluginInstalls(installs.filter((item) => item.kind === "plugin"));
-        }
-      })
-      .catch(() => undefined);
-    // A server without presets (or a failed request) offers none, never another server's.
-    const applyPresets = (presets: McpSourcePreset[]) => {
-      if (
-        mounted.current &&
-        isIntegrationsScopeCurrent(scope) &&
-        sourceGeneration === sourcesGeneration.current
-      )
-        setSourcePresets(presets);
-    };
-    void rpc("capabilities/sourcePresets")
-      .then(applyPresets)
-      .catch(() => applyPresets([]));
-    void rpc("marketplace/catalog", { query: "" })
-      .then((result) => {
-        if (
-          mounted.current &&
-          isIntegrationsScopeCurrent(scope) &&
-          sourceGeneration === sourcesGeneration.current
-        ) {
-          setPluginEntries(result.entries);
-          setPluginsState(result.unavailableRegistries.length ? "partial" : "ready");
-        }
-      })
-      .catch(() => {
-        if (mounted.current && sourceGeneration === sourcesGeneration.current)
-          setPluginsState("partial");
-      });
-    setCatalogError(null);
-    let next: IntegrationsSnapshot;
-    try {
-      // The catalog call reconciles connection rows, so list them after it.
-      const catalog = await rpc("connections/catalog");
-      const connections = await rpc("connections/list");
-      next = { catalog, connections };
-    } catch (reason) {
-      if (!mounted.current || focus !== focusGeneration.current) return;
-      if (!isIntegrationsScopeCurrent(scope)) return refresh();
-      if (generation === refreshGeneration.current) throw reason;
-      return;
-    }
-    if (!mounted.current || focus !== focusGeneration.current) return;
-    if (!isIntegrationsScopeCurrent(scope)) return refresh();
-    if (generation !== refreshGeneration.current) return;
-    applySnapshot(next);
-    writeIntegrationsCache(scope, next);
-  }
-
-  async function retryRefresh(isCurrent?: () => boolean) {
-    const focus = focusGeneration.current;
-    try {
-      await refresh();
-    } catch (reason) {
-      if (
-        (!isCurrent || isCurrent()) &&
-        mounted.current &&
-        focus === focusGeneration.current &&
-        (!cacheScope.current || isIntegrationsScopeCurrent(cacheScope.current))
-      ) {
-        setCatalogError(errorText(reason, t`Could not load integrations`));
-      }
-    }
-  }
-
-  useFocusEffect(
-    useCallback(() => {
-      mounted.current = true;
-      focusGeneration.current += 1;
-      let cancelled = false;
-      clearStaleScope();
-      void (async () => {
-        const scope = await persistedIntegrationsCacheScope();
-        if (cancelled) return;
-        if (scope && isIntegrationsScopeCurrent(scope)) {
-          cacheScope.current = scope;
-          const cached = readIntegrationsCache(scope);
-          if (cached) applySnapshot(cached);
-        }
-        await retryRefresh();
-      })();
-      void loadLastBotId().then((id) => {
-        if (!cancelled) setLastBotId(id);
-      });
-      return () => {
-        cancelled = true;
-        mounted.current = false;
-        focusGeneration.current += 1;
-        refreshGeneration.current += 1;
-        sourcesGeneration.current += 1;
-        connectionAttempt.current?.abort();
-        setPending(null);
-      };
-    }, []),
-  );
-
-  useEffect(() => {
-    if (!detailKey) {
-      setTools([]);
-      setToolsLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setToolsLoading(true);
-    void rpc("connections/tools", {
-      connectorId: detailKey.connectorId,
-      provider: detailKey.slug,
-    })
-      .then((list) => {
-        if (!cancelled) setTools(list);
-      })
-      .catch(() => {
-        if (!cancelled) setTools([]);
-      })
-      .finally(() => {
-        if (!cancelled) setToolsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [detailKey, toolsTick]);
-
   useEffect(() => {
     if (!appToOpen || !catalogReady) return;
     const item = catalog.find((entry) => catalogItemKey(entry) === appToOpen);
@@ -455,84 +321,48 @@ export default function Integrations() {
   }
 
   function installedParams(install: CapabilityInstall): PluginParams {
-    const entry = pluginEntries.find((row) => row.installedSource === install.source);
-    return entry
-      ? pluginParams(entry)
-      : { source: install.source, installedSource: install.source, name: install.name };
+    return installedPluginParams(install, pluginEntries);
   }
 
   function openDetail(item: ConnectionCatalogItem) {
-    setCatalogError(null);
-    setToolsOpen(true);
-    setDetailKey({ connectorId: item.connectorId, slug: item.slug });
+    resetFailures();
+    setOpenApp({ connectorId: item.connectorId, slug: item.slug, spaceId: selectedSpaceId() });
   }
 
-  function closeDetail() {
-    setDetailKey(null);
-    setTools([]);
+  function closeDetail(item?: ConnectionCatalogItem) {
+    setOpenApp((open) =>
+      !item || (open?.connectorId === item.connectorId && open.slug === item.slug) ? null : open,
+    );
   }
 
   function itemConnected(item: ConnectionCatalogItem) {
     return isCatalogItemConnected(connections, item);
   }
 
-  const { connect, revokeAccount, renameAccount, uninstall, authorizeMcp } = useConnectionActions({
-    connections,
-    labelDrafts,
-    setLabelDrafts,
-    lastBotId,
-    setLastBotId,
-    connectionAttempt,
-    captureConnectionScope,
-    updateAccount,
-    refresh,
-    retryRefresh,
-    setPending,
-    setCatalogError,
-    setMcpError,
-    onToolsChanged: () => setToolsTick((tick) => tick + 1),
-    closeDetail,
-  });
-  const { addOptions, adding, startAdding, removeSource, formProps } = useCustomSourceForm({
-    sourcePresets,
-    captureConnectionScope,
-    retryRefresh,
-    authorizeMcp,
-    setPending,
-    setSources,
-    setOauthServerId,
-    onStart: closeDetail,
-  });
-
   function renderCatalogActions(item: ConnectionCatalogItem, label: string) {
     const key = catalogItemKey(item);
     const connected = itemConnected(item);
     const connecting = pending === key;
     if (connected) {
-      return (
-        <NativeActionButton
-          accessibilityLabel={t`Added`}
-          disabled={connecting}
-          fill={false}
-          label={connecting ? t`Working…` : t`Added`}
-          onPress={() => openDetail(item)}
-          prominence="secondary"
-        />
-      );
+      const accounts = catalogItemAccounts(connections, item);
+      if (item.connected || accounts.some((row) => row.status === "connected"))
+        return <ConnectionStatus state="connected" />;
+      return <ConnectionStatus state="needs_sign_in" />;
     }
     return (
       <NativeActionButton
-        accessibilityLabel={t`Add ${ph({ name: label })}`}
+        accessibilityLabel={t`Connect ${ph({ name: label })}`}
         disabled={connecting}
         fill={false}
-        label={connecting ? t`Working…` : t`Add`}
-        onPress={() => void connect(item)}
+        label={connecting ? t`Working…` : t`Connect`}
+        onPress={() => (organizationName ? openDetail(item) : connect(item))}
         prominence="secondary"
       />
     );
   }
 
-  function renderCatalogTile(item: ConnectionCatalogItem, label: string) {
+  /** A catalog app's row; `inGrid` sizes it as one cell of the catalog's columns. */
+  function renderCatalogTile(item: ConnectionCatalogItem, label: string, inGrid = true) {
     const connected = itemConnected(item);
     const brandPlugin = pluginForApp.get(catalogItemKey(item));
     const body = (
@@ -542,6 +372,9 @@ export default function Integrations() {
           <Text numberOfLines={1} style={styles.title}>
             {label}
           </Text>
+          {catalogItemAccounts(connections, item).some((row) => row.organization) ? (
+            <Text style={styles.secondary}>{t`Organization`}</Text>
+          ) : null}
           {item.chatApp && !connected ? (
             <Text style={styles.secondary}>
               {t`Tools for your bot.`}{" "}
@@ -558,7 +391,7 @@ export default function Integrations() {
         {renderCatalogActions(item, label)}
       </>
     );
-    const tileStyle = [styles.row, catalogColumns === 2 ? styles.catalogCell : null];
+    const tileStyle = [styles.row, inGrid && catalogColumns === 2 ? styles.catalogCell : null];
     if (connected || brandPlugin) {
       return (
         <Pressable
@@ -580,26 +413,30 @@ export default function Integrations() {
     );
   }
 
-  useLayoutEffect(() => {
-    if (!iosAtLeast(26)) return;
-    navigation.setOptions({
-      unstable_headerRightItems: () => [
-        {
-          type: "menu" as const,
-          label: t`Add custom`,
-          accessibilityLabel: t`Add custom`,
-          icon: { type: "sfSymbol" as const, name: "plus" },
-          menu: {
-            items: addOptions.map((option) => ({
-              type: "action" as const,
-              label: option.label,
-              onPress: () => startAdding(option),
-            })),
-          },
-        },
-      ],
-    } satisfies NativeStackNavigationOptions);
-  }, [navigation, sourcePresets, t]);
+  // The bar stays over an open app, keeping its search: a new search returns to the results.
+  // The add form has nothing to search, so the bar leaves while it is open.
+  useHeaderSearch({
+    placeholder: t`Search apps`,
+    shown: !adding,
+    onChange: (value) => {
+      if (value === query) return;
+      closeDetail();
+      setQuery(value);
+      setVisibleCount(CONNECTION_CATALOG_PAGE_SIZE);
+      setPluginCount(PLUGIN_PAGE_SIZE);
+    },
+  });
+
+  useScreenHeader({
+    action: {
+      kind: "menu",
+      label: t`Add custom`,
+      symbol: "plus",
+      items: addOptions.map(({ id, label }) => ({ id, label })),
+      onSelect: (id) => startAdding(addOptions.find((option) => option.id === id)),
+      Fallback: AddCustomMenu,
+    },
+  });
 
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
@@ -618,34 +455,17 @@ export default function Integrations() {
           />
         ) : (
           <>
-            {!detailItem ? <AddCustomMenu options={addOptions} onSelect={startAdding} /> : null}
-            {!detailItem ? (
-              <TextInput
-                value={query}
-                onChangeText={(value) => {
-                  setQuery(value);
-                  setVisibleCount(CONNECTION_CATALOG_PAGE_SIZE);
-                  setPluginCount(PLUGIN_PAGE_SIZE);
-                }}
-                accessibilityLabel={t`Search apps`}
-                placeholder={t`Search apps`}
-                placeholderTextColor={native.tertiaryLabel}
-                autoCapitalize="none"
-                autoCorrect={false}
-                returnKeyType="search"
-                style={styles.input}
-              />
-            ) : null}
-
             {!detailItem && (categories.length >= 2 || category) ? (
-              <View style={styles.categoryPicker}>
-                <MenuPicker
+              <View style={styles.categoryRow}>
+                <Text style={[styles.section, styles.grow]}>{t`Category`}</Text>
+                <NativeMenuPicker
                   label={t`Category`}
-                  showLabel={false}
-                  plain
                   choices={[
                     { key: "", label: t`All` },
-                    ...categories.map((name) => ({ key: name, label: pluginCategoryLabel(name) })),
+                    ...categories.map((name) => ({
+                      key: name,
+                      label: pluginCategoryLabel(name),
+                    })),
                   ]}
                   value={category}
                   onChange={(key) => {
@@ -658,6 +478,9 @@ export default function Integrations() {
 
             {!detailItem && !filtering ? (
               <ConnectedApps
+                connectedCatalog={connectedCatalog.map((item) =>
+                  renderCatalogTile(item, item.name, false),
+                )}
                 connectorPlugins={connectorPlugins}
                 mcpServers={mcpServers}
                 standaloneServers={standaloneServers}
@@ -667,9 +490,8 @@ export default function Integrations() {
                 oauthServerId={oauthServerId}
                 pluginParamsFor={installedParams}
                 onOpenPlugin={openPlugin}
-                onAuthorize={(serverId) => void authorizeMcp(serverId)}
-                onRetry={() => void retryRefresh()}
-                onRemoveSource={(source) => void removeSource(source)}
+                onAuthorize={authorizeMcp}
+                onRetry={retry}
               />
             ) : null}
             {!detailItem && !filtering ? (
@@ -692,7 +514,7 @@ export default function Integrations() {
                     server={server}
                     pending={pending}
                     oauthServerId={oauthServerId}
-                    onAuthorize={(serverId) => void authorizeMcp(serverId)}
+                    onAuthorize={authorizeMcp}
                   />
                 ))}
               </View>
@@ -704,7 +526,7 @@ export default function Integrations() {
                 <NativeActionButton
                   label={t`Retry`}
                   fill={false}
-                  onPress={() => void retryRefresh()}
+                  onPress={retry}
                   prominence="secondary"
                 />
               </View>
@@ -712,20 +534,21 @@ export default function Integrations() {
 
             {detailItem ? (
               <IntegrationDetail
+                key={catalogItemKey(detailItem)}
                 item={detailItem}
+                organizationName={organizationName}
                 accounts={catalogItemAccounts(connections, detailItem)}
                 pending={pending}
                 labelDrafts={labelDrafts}
                 setLabelDrafts={setLabelDrafts}
                 tools={tools}
-                toolsLoading={toolsLoading}
-                toolsOpen={toolsOpen}
-                setToolsOpen={setToolsOpen}
-                onBack={closeDetail}
-                onUninstall={() => void uninstall(detailItem)}
-                onRename={(row) => void renameAccount(row)}
-                onRevoke={(row) => void revokeAccount(row)}
-                onConnect={() => void connect(detailItem)}
+                toolsLoading={toolsQuery.isLoading}
+                toolsFailed={toolsFailed}
+                onBack={() => closeDetail()}
+                onUninstall={() => uninstall(detailItem)}
+                onRename={renameAccount}
+                onRevoke={revokeAccount}
+                onConnect={(target) => connect(detailItem, target)}
                 onOpenChatApp={() => router.push("/messaging")}
               />
             ) : (
@@ -755,17 +578,50 @@ export default function Integrations() {
                 {catalogsReady && catalog.length === 0 && plugins.length === 0 && !filtering ? (
                   <Text
                     style={styles.secondary}
-                  >{t`Configure a plugin catalog on the server to connect apps.`}</Text>
+                  >{t`Managed apps haven’t been enabled on this server.`}</Text>
                 ) : null}
+
+                {directPresets
+                  .filter(
+                    ({ url }) =>
+                      !url ||
+                      !(showFeatured
+                        ? addedEndpoints.has(url)
+                        : savedServerMatches.some(({ endpoint }) => endpoint === url)),
+                  )
+                  .map((preset) => (
+                    <View key={preset.id} style={styles.row}>
+                      <ConnectorIcon name={preset.name} size={LOGO_SIZE} />
+                      <Text numberOfLines={1} style={[styles.title, styles.grow]}>
+                        {preset.name}
+                      </Text>
+                      {preset.url && addedEndpoints.has(preset.url) ? (
+                        <Text style={styles.secondary}>{t`Added`}</Text>
+                      ) : (
+                        <NativeActionButton
+                          fill={false}
+                          label={t`Connect`}
+                          accessibilityLabel={t`Connect ${ph({ name: preset.name })}`}
+                          onPress={() =>
+                            startAdding({ id: preset.id, label: preset.name, kind: "mcp", preset })
+                          }
+                          prominence="secondary"
+                        />
+                      )}
+                    </View>
+                  ))}
 
                 {catalogReady && catalog.length > 0 && !category ? (
                   <View style={catalogColumns === 2 ? styles.catalogGrid : styles.catalogStack}>
                     {showFeatured
                       ? featuredTiles.map((tile) => {
                           const item = tile.item;
+                          if (!item && directPresets.some(({ name }) => name === tile.label))
+                            return null;
                           const key = item ? catalogItemKey(item) : tile.id;
                           const disabled = tile.missing || !item;
                           if (item && !tile.missing) {
+                            if (itemConnected(item)) return null;
                             return renderCatalogTile(item, tile.label);
                           }
                           return (
@@ -799,19 +655,22 @@ export default function Integrations() {
                 {noMatch && category ? (
                   <Text style={styles.secondary}>{t`No apps match your search.`}</Text>
                 ) : null}
-                {catalogsReady ? (
+                {catalogsReady && directReady ? (
                   <IntegrationCatalogSearch
                     query={query}
                     hidden={Boolean(category)}
-                    noLocalMatch={noMatch}
+                    noLocalMatch={noMatch && directPresets.length === 0}
+                    excludedNames={[...catalog, ...directPresets].map(({ name }) => name)}
+                    addedEndpoints={addedEndpoints}
+                    onOpenMcp={startCatalogMcp}
                     onChanged={(serverId) => {
                       if (serverId) setOauthServerId(serverId);
-                      void retryRefresh();
+                      refresh();
                     }}
                   />
                 ) : null}
 
-                {!category && renderedApps.length < catalogApps.length ? (
+                {!category && renderedApps.length < browseApps.length ? (
                   <NativeActionButton
                     label={t`Show more`}
                     onPress={() => setVisibleCount((count) => count + CONNECTION_CATALOG_PAGE_SIZE)}
@@ -822,10 +681,7 @@ export default function Integrations() {
                 <PluginSection
                   pluginsState={pluginsState}
                   catalogReady={catalogReady}
-                  onRetry={() => {
-                    setPluginsState("loading");
-                    void retryRefresh();
-                  }}
+                  onRetry={refresh}
                   filtering={filtering}
                   pluginMatches={pluginMatches}
                   brandMatches={brandMatches}

@@ -325,6 +325,29 @@ const approvals: Scenario = {
     bot([
       {
         kind: "ask",
+        approvalEffectId: "effect-6",
+        text: "Update “Groceries”?",
+        routineUpdate: {
+          changes: [
+            {
+              field: "schedule",
+              before: "Every Monday at 10:00 AM",
+              after: "Every Monday at 11:00 AM",
+            },
+            {
+              field: "prompt",
+              before: "Order the usual groceries",
+              after: "Order the usual groceries\nSkip cheddar when it is out of stock",
+            },
+          ],
+        },
+        status: "pending",
+        actions: approvalActions,
+      },
+    ]),
+    bot([
+      {
+        kind: "ask",
         text: "Instructions updated",
         status: "answered",
         answer: "allow",
@@ -382,10 +405,10 @@ const secrets: Scenario = {
     bot([
       {
         kind: "ask",
-        text: "I need an API key for the analytics service.",
+        text: "Repository access token for example/project (needs permission to read issues, edit files, and open pull requests)",
         input: "secret",
         purpose: "api_key",
-        credential: { name: "ANALYTICS_KEY", origin: "", auth: { type: "command" } },
+        credential: { name: "repo-token", origin: "", auth: { type: "command" } },
         status: "pending",
       },
     ]),
@@ -568,6 +591,22 @@ const routines: Scenario = {
     routine("enabled", "Morning stretch"),
     say("Back on."),
     routine("deleted", "Morning stretch"),
+  ],
+};
+
+const feedback: Scenario = {
+  id: "feedback",
+  label: "Feedback receipt",
+  messages: [
+    user("Send a bug report about the blank preview."),
+    bot([
+      {
+        kind: "feedback_receipt",
+        reportId: "example-report-1",
+        reportKind: "bug",
+        description: "The preview stayed blank after I opened a file.",
+      },
+    ]),
   ],
 };
 
@@ -879,6 +918,7 @@ const SCENARIOS: Scenario[] = [
   working,
   team,
   routines,
+  feedback,
   rich,
   embeds,
   mediaRows,

@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { FaviconTile, MEDIA_ROW_NATIVE_PT, useNativeLinkConfirm } from "@rakazo/chat-ui/native";
 import type { MessageBlock } from "@rakazo/contracts";
 import { typeScale } from "@rakazo/ui-tokens";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { LayoutChangeEvent, PressableProps } from "react-native";
 import {
   ActivityIndicator,
@@ -15,9 +15,9 @@ import {
 } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
-import { imageArtifactPreview } from "../../lib/artifacts/artifact-open";
 import type { ImageSize } from "../../lib/messages/inline-image";
 import { fitImageSize } from "../../lib/messages/inline-image";
+import { useImagePreview } from "./use-image-preview";
 
 const MAX_INLINE_HEIGHT = 360;
 
@@ -98,28 +98,7 @@ export function InlineImageAttachment({
   };
   const column = columnWidth > 0 ? columnWidth : Math.max(1, Math.round(windowWidth - 32));
   const maxWidth = Math.min(Math.round(windowWidth * 0.68), 400);
-  const [state, setState] = useState<
-    { status: "loading" } | { status: "ready"; uri: string; size: ImageSize } | { status: "error" }
-  >({ status: "loading" });
-  const targetBotId = "botId" in threadTarget ? threadTarget.botId : undefined;
-  const targetGroupId = "groupId" in threadTarget ? threadTarget.groupId : undefined;
-
-  useEffect(() => {
-    let cancelled = false;
-    setState({ status: "loading" });
-    const target: MobileArtifactTarget =
-      targetBotId !== undefined ? { botId: targetBotId } : { groupId: targetGroupId! };
-    imageArtifactPreview(target, artifactId, mimeType)
-      .then((loaded) => {
-        if (!cancelled) setState({ status: "ready", ...loaded });
-      })
-      .catch(() => {
-        if (!cancelled) setState({ status: "error" });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [targetBotId, targetGroupId, artifactId, mimeType]);
+  const { preview: state } = useImagePreview(threadTarget, artifactId, mimeType);
 
   if (thumbnail) {
     return (

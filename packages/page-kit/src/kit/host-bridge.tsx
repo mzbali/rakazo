@@ -90,6 +90,9 @@ export function useOpenViaHost() {
   return useCallback(
     (event: MouseEvent<HTMLAnchorElement>) => {
       event.preventDefault();
+      const control =
+        event.target instanceof Element ? event.target.closest("button, [role=dialog]") : null;
+      if (control && event.currentTarget.contains(control)) return;
       openLink(event.currentTarget.href);
     },
     [openLink],

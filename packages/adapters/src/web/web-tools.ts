@@ -1,5 +1,6 @@
 import type { AdapterContext, WebFetchProvider, WebSearchProvider } from "@rakazo/adapter-kit";
 import { normalizedHttpUrl } from "@rakazo/core/egress";
+import { imageToolResult } from "../media/tool-result-image.js";
 import { clampMaxChars, clampMaxResults, clampOffset } from "./web-limits.js";
 
 /**
@@ -40,10 +41,12 @@ export async function webSearchFromTool(
   }
 }
 
+/** A picture comes back as image input when the run's model can see, and as a short note when not. */
 export async function webFetchFromTool(
   fetchProvider: WebFetchProvider,
   context: AdapterContext,
   args: Record<string, unknown>,
+  modelSeesImages = false,
 ) {
   const url = String(args.url ?? "").trim();
   if (!url) return { error: "url is required" };
@@ -57,6 +60,8 @@ export async function webFetchFromTool(
       },
       context,
     );
+    if (result.image)
+      return await imageToolResult(result.image, { url: result.url }, modelSeesImages);
     return result;
   } catch (error) {
     return { error: webToolError(error) };

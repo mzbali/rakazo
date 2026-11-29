@@ -21,6 +21,8 @@ import {
 import { ErrorBoundary, ErrorPanel, ErrorTitle } from "./kit/boundary.js";
 import { helpers, kit } from "./kit/index.js";
 import { PageLanguage } from "./kit/labels.js";
+import { setPageImages } from "./kit/media.js";
+import { startPageState } from "./kit/page-state.js";
 import { PAGE_STYLES } from "./kit/styles.js";
 
 /** What the host's boot script passes to `RakazoPage.mount`; `code` comes from `pageViewerCode`. */
@@ -29,9 +31,11 @@ type PageBoot = {
   theme: "light" | "dark";
   errorTitle: string;
   lang?: string;
+  images?: Record<string, string>;
   review?: boolean;
   reviewAnchor?: string;
   reviewAnchorOccurrence?: number;
+  state?: unknown;
 };
 
 type PageFactory = (exports: { default?: unknown }, ...globals: unknown[]) => void;
@@ -86,32 +90,63 @@ const HOOKS: Record<(typeof PAGE_HOOKS)[number], unknown> = {
   useReducer,
 };
 
-/**
- * The public viewer sizes its frame to the page, so the page scrolls and prints as a whole.
- * Called once the page is in the document: the empty body is a few dozen pixels tall, and a chat
- * that keeps the first height would treat a tall page as if it fitted.
- */
-function reportHeight() {
-  const post = () =>
-    window.parent?.postMessage(
-      { type: "rakazo-page:height", height: document.body.scrollHeight },
-      "*",
-    );
-  if (typeof ResizeObserver === "undefined") {
-    // Without it the page still reports its height once drawn, and again on each resize.
-    addEventListener("load", post);
-    addEventListener("resize", post);
-    setTimeout(post, 0);
-    return;
+/** Report content height for printing and the viewport's scrollable extent for previews. */
+function reportHeight(host: HTMLElement) {
+  const body = document.body;
+  let previous: { height: number; scrollHeight: number; width: number } | undefined;
+  let scheduled = false;
+  const schedule = () => {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      const height = body.scrollHeight;
+      // An absolutely positioned descendant can overflow the document without overflowing body.
+      const scrollHeight = document.scrollingElement?.scrollHeight ?? height;
+      const width = window.innerWidth;
+      // Interactive viewers also use the report to keep their print width current.
+      if (
+        previous &&
+        height === previous.height &&
+        scrollHeight === previous.scrollHeight &&
+        width === previous.width
+      )
+        return;
+      previous = { height, scrollHeight, width };
+      window.parent?.postMessage({ type: "rakazo-page:height", height, scrollHeight }, "*");
+    });
+  };
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(schedule).observe(body);
+  // Positioned descendants can change the scroll range without resizing the body box.
+  new MutationObserver(schedule).observe(host, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+    attributes: true,
+  });
+  // Resources and CSS motion can finish changing the layout without a DOM mutation.
+  for (const event of [
+    "load",
+    "error",
+    "loadedmetadata",
+    "transitionend",
+    "transitioncancel",
+    "animationend",
+    "animationcancel",
+  ]) {
+    host.addEventListener(event, schedule, true);
   }
-  new ResizeObserver(post).observe(document.body);
+  document.fonts?.addEventListener("loadingdone", schedule);
+  addEventListener("load", schedule);
+  addEventListener("resize", schedule);
+  schedule();
 }
 
 /** Starts measuring only after its children have been committed. */
-function Measured({ children }: { children: ReactNode }) {
+function Measured({ host, children }: { host: HTMLElement; children: ReactNode }) {
   useLayoutEffect(() => {
-    reportHeight();
-  }, []);
+    reportHeight(host);
+  }, [host]);
   return children;
 }
 
@@ -167,12 +202,14 @@ function reportSections(host: HTMLElement, anchor?: string, anchorOccurrence?: n
 
 function mount(boot: PageBoot) {
   document.documentElement.dataset.theme = boot.theme === "light" ? "light" : "dark";
+  setPageImages(boot.images);
   const host =
     document.getElementById("root") ?? document.body.appendChild(document.createElement("div"));
   if (boot.review) reportSections(host, boot.reviewAnchor, boot.reviewAnchorOccurrence);
+  startPageState(boot.state);
   const root = createRoot(host);
   let Page: ComponentType;
-  const show = (node: ReactNode) => root.render(<Measured>{node}</Measured>);
+  const show = (node: ReactNode) => root.render(<Measured host={host}>{node}</Measured>);
   try {
     Page = loadPage(boot.code);
   } catch (error) {

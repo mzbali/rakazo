@@ -1,4 +1,3 @@
-import { pageKitPalette } from "@rakazo/ui-tokens";
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useHostBridge } from "./host-bridge.js";
@@ -8,10 +7,26 @@ import { useWords } from "./labels.js";
 export const text = (value: unknown) =>
   typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
 
+const DATA_IMAGE = /^data:image\/[a-z0-9.+-]+[;,]/i;
+const PAGE_IMAGE = "image:";
+let pageImages = new Map<string, string>();
+
+export function setPageImages(images: unknown) {
+  pageImages = new Map(
+    images && typeof images === "object"
+      ? Object.entries(images).filter(
+          (entry): entry is [string, string] =>
+            typeof entry[1] === "string" && DATA_IMAGE.test(entry[1]),
+        )
+      : [],
+  );
+}
+
 /** The viewer loads nothing from the network: a picture is embedded, or an id the host resolves. */
 export function imageSource(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  if (/^data:image\/[a-z0-9.+-]+[;,]/i.test(value)) return value;
+  if (value.startsWith(PAGE_IMAGE)) return pageImages.get(value.slice(PAGE_IMAGE.length));
+  if (DATA_IMAGE.test(value)) return value;
   return imageRefId(value) ? value : undefined;
 }
 
@@ -27,12 +42,12 @@ function imageRefId(source: string): string | undefined {
 function useImageSource(source: string): string | undefined {
   const { image } = useHostBridge();
   const [src, setSrc] = useState<string | undefined>(() =>
-    imageRefId(source) ? undefined : imageSource(source) ? source : undefined,
+    imageRefId(source) ? undefined : imageSource(source),
   );
   useEffect(() => {
     const id = imageRefId(source);
     if (!id) {
-      setSrc(imageSource(source) ? source : undefined);
+      setSrc(imageSource(source));
       return;
     }
     setSrc(undefined);
@@ -69,24 +84,25 @@ const px = (value: unknown) =>
 
 export { px };
 
-/** A soft fill shows until the picture has drawn, then it fades in; it never waits forever. */
-export function Picture({
-  source,
-  alt,
-  fit,
-  style,
-}: {
+type PictureProps = {
   source: string;
   alt: string;
   fit?: "contain" | "cover";
   style?: CSSProperties;
-}) {
+};
+
+/** A soft fill shows until the current picture has drawn, then it fades in; it never waits forever. */
+export function Picture(props: PictureProps) {
+  return <PictureSource key={props.source} {...props} />;
+}
+
+function PictureSource({ source, alt, fit, style }: PictureProps) {
   const src = useImageSource(source);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setLoaded(true), 8000);
     return () => clearTimeout(timer);
-  }, [src]);
+  }, []);
   return (
     <div className="rk-picture" data-loading={!loaded || undefined} style={style}>
       {src ? (
@@ -340,21 +356,27 @@ export function Gallery({
     .slice(0, GALLERY_MAX);
   const track = useRef<HTMLDivElement>(null);
   const [chosen, setCurrent] = useState(0);
+  const [zoomed, setZoomed] = useState<number>();
   if (items.length === 0) return null;
+  const enlarged = zoomed === undefined ? undefined : items[zoomed];
   // Fewer photos on a later render keep the last one marked rather than none.
   const current = Math.min(chosen, items.length - 1);
   // A right-to-left track starts at zero and scrolls to negative offsets towards later photos.
   const side = (node: HTMLElement) => (getComputedStyle(node).direction === "rtl" ? -1 : 1);
-  const show = (index: number) => {
+  const show = (index: number, smooth = true) => {
     const node = track.current;
     if (!node) return;
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     node.scrollTo({
       left: side(node) * index * node.clientWidth,
-      behavior: reduced ? "auto" : "smooth",
+      behavior: smooth && !reduced ? "smooth" : "auto",
     });
     setCurrent(index);
   };
+  const focusPhoto = (index: number) =>
+    track.current
+      ?.querySelectorAll<HTMLButtonElement>(".rk-zoom")
+      [index]?.focus({ preventScroll: true });
   return (
     <section
       className="rk-gallery"
@@ -372,7 +394,9 @@ export function Gallery({
           if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
             event.preventDefault();
             const step = (event.key === "ArrowRight" ? 1 : -1) * side(event.currentTarget);
-            show(Math.min(items.length - 1, Math.max(0, current + step)));
+            const next = Math.min(items.length - 1, Math.max(0, current + step));
+            show(next);
+            if (event.target !== event.currentTarget) focusPhoto(next);
           }
         }}
         onScroll={(event) => {
@@ -390,10 +414,50 @@ export function Gallery({
             aria-roledescription="slide"
             aria-label={words.t("slideOf", { n: index + 1, total: items.length })}
           >
-            <Picture source={photo.src} alt={photo.alt} />
+            <button
+              type="button"
+              className="rk-zoom"
+              tabIndex={index === current ? 0 : -1}
+              aria-label={
+                photo.alt ? words.t("enlarge", { name: photo.alt }) : words.t("enlargeImage")
+              }
+              onClick={() => setZoomed(index)}
+            >
+              <Picture source={photo.src} alt={photo.alt} style={{ height: "100%" }} />
+            </button>
           </figure>
         ))}
       </div>
+      {enlarged ? (
+        <Lightbox source={enlarged.src} alt={enlarged.alt} onClose={() => setZoomed(undefined)} />
+      ) : null}
+      {items.length > 1
+        ? (
+            [
+              ["previous", -1, current > 0],
+              ["next", 1, current < items.length - 1],
+            ] as const
+          ).map(([way, step, shown]) =>
+            shown ? (
+              <button
+                key={way}
+                type="button"
+                className="rk-gallery-arrow"
+                data-way={way}
+                tabIndex={-1}
+                aria-label={words.t(way === "next" ? "nextPhoto" : "previousPhoto")}
+                onClick={() => {
+                  show(current + step, false);
+                  focusPhoto(current + step);
+                }}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d={way === "next" ? "M6 3.5 10.5 8 6 12.5" : "M10 3.5 5.5 8 10 12.5"} />
+                </svg>
+              </button>
+            ) : null,
+          )
+        : null}
       {items.length > 1 ? (
         <div className="rk-gallery-dots">
           {items.map((_, index) => (
@@ -410,44 +474,3 @@ export function Gallery({
     </section>
   );
 }
-
-export const MEDIA_CSS = `
-.rk-figure{display:flex;flex-direction:column;gap:8px;min-width:0;margin:0;container-type:inline-size}
-.rk-picture{position:relative;overflow:hidden;border-radius:16px;transition:background-color .3s}
-@container (min-width:560px){.rk-figure>.rk-picture{border-radius:8px}}
-.rk-picture[data-loading]{background:var(--rk-control)}
-.rk-picture img,.rk-picture video{display:block;width:100%;height:100%;object-fit:cover;transition:opacity .3s}
-.rk-picture[data-loading] img{opacity:0}
-.rk-picture img[data-fit="contain"],.rk-picture video{object-fit:contain}
-.rk-picture video[data-fit="cover"]{object-fit:cover}
-.rk-picture[role="img"]{background:var(--rk-control)}
-.rk-zoom>.rk-picture:not([style*="height"]):not([style*="aspect-ratio"]) img{height:auto}
-.rk-zoom{display:block;width:100%;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:inherit;cursor:zoom-in;border-radius:16px}
-@container (min-width:560px){.rk-zoom{border-radius:8px}.rk-zoom>.rk-picture{border-radius:8px}}
-[data-inline] .rk-grid:has(>.rk-figure[data-stored-photo]:only-child){grid-template-columns:minmax(0,1fr)}
-[data-inline] .rk-grid>.rk-figure[data-stored-photo] .rk-picture{aspect-ratio:3/2;width:100%}
-[data-inline] .rk-grid>.rk-figure[data-stored-photo] .rk-picture img{height:100%;width:100%}
-[data-inline] .rk-grid>.rk-figure[data-stored-photo] .rk-picture img:not([data-fit="cover"]){object-fit:contain}
-.rk-zoom:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
-.rk-lightbox{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:24px;background:color-mix(in srgb,var(--background) 92%,transparent);cursor:zoom-out;animation:rk-fade .18s ease-out}
-.rk-lightbox img{max-width:100%;max-height:100%;border-radius:12px;object-fit:contain}
-.rk-lightbox-close{position:absolute;top:12px;right:12px;display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:9999px;background:var(--rk-control);color:var(--foreground);cursor:pointer}
-.rk-lightbox-close svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
-.rk-lightbox-close:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
-@keyframes rk-fade{from{opacity:0}}
-.rk-gallery-track:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
-.rk-figcaption{font-size:14px;line-height:20px;color:var(--rk-secondary)}
-.rk-audio{display:block;width:100%;height:54px;border-radius:9999px}
-.rk-gallery{position:relative;overflow:hidden;min-width:0}
-.rk-gallery-track{display:flex;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain}
-.rk-gallery-track::-webkit-scrollbar{display:none}
-.rk-gallery-slide{margin:0;flex:none;width:100%;height:100%;scroll-snap-align:start}
-.rk-gallery-slide .rk-picture{height:100%;border-radius:0}
-.rk-gallery-dots{position:absolute;left:0;right:0;bottom:3px;display:flex;justify-content:center}
-.rk-gallery-dots button{appearance:none;display:grid;place-items:center;width:24px;height:24px;margin:0 -6px;padding:0;border:0;background:none;cursor:pointer}
-.rk-gallery-dots button::before{content:"";width:6px;height:6px;border-radius:6px;background:${pageKitPalette.shared.onDeepTone};opacity:.5;box-shadow:0 1px 3px ${pageKitPalette.shared.dotShadow};transition:opacity .14s,width .2s}
-.rk-gallery-dots button[aria-current="true"]::before{width:14px;opacity:1}
-.rk-gallery-dots button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
-@media (prefers-reduced-motion:reduce){.rk-lightbox{animation:none}.rk-picture,.rk-picture img,.rk-gallery-dots button::before{transition:none}.rk-gallery-track{scroll-behavior:auto}}
-@media print{.rk-figure{break-inside:avoid}.rk-gallery-dots{display:none}}
-`;

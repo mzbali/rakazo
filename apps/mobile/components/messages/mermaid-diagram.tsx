@@ -100,13 +100,14 @@ export function MermaidDiagram({ source, palette, colorScheme, fallback }: Merma
           }}
           onError={fail}
           onHttpError={fail}
-          style={styles.webview}
-          // The library's container flexes by default, which gives it no height inside a card
-          // sized by its content, so the drawn diagram was clipped to an empty strip.
+          // The library's container is `flex: 1` with no height, which a message laid out at an
+          // exact size (Android) squeezes to nothing; the WebView fills it.
           containerStyle={[styles.webviewContainer, { height: drawn ? diagram.height : 1 }]}
+          style={styles.webview}
           javaScriptEnabled
           allowsLinkPreview={false}
-          dataDetectorTypes="none"
+          // A list: Android's native view crashes on a plain string.
+          dataDetectorTypes={["none"]}
           javaScriptCanOpenWindowsAutomatically={false}
           domStorageEnabled={false}
           allowFileAccess={false}

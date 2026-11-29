@@ -6,7 +6,7 @@ import { Button } from "@rakazo/ui-web";
 import { Maximize2, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLiveNearView } from "../../lib/live-previews";
-import { usePageDocument } from "../../lib/pages/pages";
+import { useVisualDocument } from "../../lib/pages/pages";
 import { PageFrame } from "../pages/PageFrame";
 
 type VisualBlock = Extract<MessageBlock, { kind: "visual" }>;
@@ -31,7 +31,7 @@ function OpenedVisual({
   dialog: HTMLDialogElement | null;
   images?: ReadonlyArray<{ id: string }>;
 }) {
-  const viewer = usePageDocument(code, "background", false, 0, { inline: "full" });
+  const viewer = useVisualDocument(code, "full");
   if (viewer.document === null) return null;
   return (
     <div className="absolute inset-x-0" style={{ top: 56, bottom: 0 }}>
@@ -55,7 +55,7 @@ export function VisualCard({ block }: { block: VisualBlock }) {
   const { t } = useLingui();
   const box = useRef<HTMLDivElement>(null);
   const live = useLiveNearView(box);
-  const viewer = usePageDocument(block.code, "background", false, 0, { inline: "card" });
+  const viewer = useVisualDocument(block.code, "card");
   const [open, setOpen] = useState(false);
   // State rather than a ref: the link prompt portals into it, since a modal dialog makes the rest
   // of the page inert.

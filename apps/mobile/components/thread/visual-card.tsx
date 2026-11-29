@@ -11,6 +11,7 @@ import {
   VISUAL_PREVIEW_HEIGHT,
   visualFit,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useMemo, useState } from "react";
 import { Modal, StyleSheet, Text, View } from "react-native";
@@ -63,9 +64,9 @@ function useVisualActions() {
     gate.consume();
     if (url) openLink(url);
     else if (copy) {
-      void Clipboard.setStringAsync(copy.text)
-        .catch(() => false)
-        .then((ok) => answer(pageCopyResult(copy.id, ok !== false)));
+      void bestEffort("copy visual text", Clipboard.setStringAsync(copy.text)).then((ok) =>
+        answer(pageCopyResult(copy.id, ok === true)),
+      );
     }
   };
   return { touch: gate.touch, act };

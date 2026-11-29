@@ -609,8 +609,10 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "image") {
-            // A message's pictures sit in one row, so only the first of a run draws it.
-            const run = consecutiveImageRun(blocks, i);
+            // Sourced web images keep their own card so attribution stays visible.
+            const run = block.source
+              ? [block]
+              : consecutiveImageRun(blocks, i, (next) => next.kind === "image" && !next.source);
             if (!run) return null;
             const pictures: GalleryImage[] = run.map((next) => ({
               artifactId: next.artifactId,

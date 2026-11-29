@@ -333,6 +333,9 @@ function ChecklistLive({
   sectioned,
   collapsible,
   live,
+  tickable,
+  ticks,
+  setTicks,
   label,
   onChange,
 }: {
@@ -340,12 +343,16 @@ function ChecklistLive({
   sectioned: boolean;
   collapsible: boolean;
   live: boolean;
+  tickable: boolean;
+  ticks: Record<string, boolean>;
+  setTicks: (next: (current: Record<string, boolean>) => Record<string, boolean>) => void;
   label?: ReactNode;
   onChange?: (done: boolean[]) => void;
 }) {
   const words = useWords();
   const disclosureGroup = useId();
   const flat = groups.flatMap((group) => group.items);
+  const keys = checklistKeys(flat);
   const seed = flat.map((item) => item.done === true);
   const seedKey = seed.map((done) => (done ? "1" : "0")).join("");
   const [done, setDone] = useState(seed);
@@ -354,11 +361,38 @@ function ChecklistLive({
     setSeen(seedKey);
     setDone(seed);
   }
-  const current = seen === seedKey ? done : seed;
+  const current = tickable
+    ? flat.map((item, index) => {
+        const saved = ticks[keys[index]!];
+        return typeof saved === "boolean" ? saved : item.done === true;
+      })
+    : seen === seedKey
+      ? done
+      : seed;
+  const interactive = live || tickable;
   const tell = (next: boolean[]) => {
     setSeen(seedKey);
     setDone(next);
+    if (tickable) {
+      setTicks((saved) => {
+        const updated = { ...saved };
+        keys.forEach((key, index) => {
+          updated[key] = next[index] === true;
+        });
+        return updated;
+      });
+    }
     onChange?.(next);
+  };
+  const toggleAt = (at: number) => {
+    const next = current.map((value, i) => (i === at ? !value : value));
+    if (tickable) {
+      const key = keys[at]!;
+      setTicks((saved) => ({ ...saved, [key]: !current[at] }));
+      onChange?.(next);
+      return;
+    }
+    tell(next);
   };
   const count = current.filter(Boolean).length;
   const progress = words.t("completedOf", { done: count, total: flat.length });
@@ -375,7 +409,7 @@ function ChecklistLive({
         </span>
         <span>{progress}</span>
       </div>
-      {live && flat.length > 0 ? (
+      {interactive && flat.length > 0 ? (
         <progress className="rk-progress" aria-label={progress} value={count} max={flat.length} />
       ) : null}
       {groups.map((group, groupIndex) => {
@@ -395,6 +429,7 @@ function ChecklistLive({
             key={groupIndex}
             className="rk-checklist"
             data-live={live || undefined}
+            data-tickable={tickable || undefined}
             aria-label={name}
           >
             {group.items.map((item, index) => {
@@ -404,8 +439,8 @@ function ChecklistLive({
                   key={index}
                   item={item}
                   done={current[at] === true}
-                  live={live}
-                  onToggle={() => tell(current.map((value, i) => (i === at ? !value : value)))}
+                  live={interactive}
+                  onToggle={interactive ? () => toggleAt(at) : undefined}
                 />
               );
             })}
@@ -474,7 +509,7 @@ export function Checklist({
       : [],
   );
   const live = interactive === true || typeof onChange === "function";
-  if (tickable || (!live && grouped.length === 0)) {
+  if (grouped.length === 0 && !live) {
     const listed = checkItems(items);
     const keys = checklistKeys(listed);
     return (
@@ -504,6 +539,9 @@ export function Checklist({
       sectioned={grouped.length > 0}
       collapsible={collapsible === true}
       live={live}
+      tickable={tickable}
+      ticks={ticks}
+      setTicks={setTicks}
       label={label}
       onChange={typeof onChange === "function" ? onChange : undefined}
     />

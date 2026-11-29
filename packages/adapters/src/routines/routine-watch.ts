@@ -755,6 +755,7 @@ export async function tickRoutineWatch(
                   fingerprint: previous?.fingerprint ?? null,
                   ...(mcp ? { mcp } : {}),
                   ...(oneMoreCheck && previous?.entries ? { entries: previous.entries } : {}),
+                  ...(previous?.outageNoticed ? { outageNoticed: true } : {}),
                   detail: error.message,
                 } satisfies StoredRoutineWatchState,
               }

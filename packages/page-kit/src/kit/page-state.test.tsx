@@ -119,4 +119,25 @@ describe("usePageState", () => {
       values: { packing: { charger: true, Passport: false } },
     });
   });
+
+  it("saves ticks on a sectioned Checklist with saveAs", () => {
+    act(() =>
+      createRoot(host).render(
+        <Checklist
+          saveAs="trip"
+          sections={[
+            { title: "Documents", items: [{ text: "Passport", done: true }] },
+            { title: "Tech", items: [{ text: "Charger", id: "charger" }] },
+          ]}
+        />,
+      ),
+    );
+    const boxes = host.querySelectorAll<HTMLInputElement>("input");
+    expect([...boxes].map((box) => [box.checked, box.disabled])).toEqual([
+      [true, false],
+      [false, false],
+    ]);
+    act(() => boxes[1]!.click());
+    expect(posted).toEqual([{ type: "rakazo-page:state", values: { trip: { charger: true } } }]);
+  });
 });

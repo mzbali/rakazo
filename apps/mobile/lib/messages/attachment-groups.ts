@@ -16,15 +16,17 @@ type AttachmentGroup =
  * one group so the bubble draws them as one stack. A lone picture stays single.
  */
 export function attachmentGroups(blocks: readonly MessageBlock[]): AttachmentGroup[] {
+  const canStack = (block: MessageBlock): block is InlineImageBlock =>
+    block.kind === "image" && isInlineImageBlock(block) && !block.source;
   const groups: AttachmentGroup[] = [];
   blocks.forEach((block, index) => {
     if (block.kind !== "image" && block.kind !== "file") return;
-    if (!isInlineImageBlock(block)) {
+    if (!canStack(block)) {
       groups.push({ kind: "single", attachment: block, index });
       return;
     }
     // The later pictures of a run are drawn with its first.
-    const run = consecutiveImageRun(blocks, index, isInlineImageBlock);
+    const run = consecutiveImageRun(blocks, index, canStack);
     if (!run) return;
     groups.push(
       run.length > 1

@@ -56,6 +56,7 @@ interface Scenario {
   noRoutine?: boolean;
   setupFailsOnce?: boolean;
   oneShot?: boolean;
+  endsAt?: Date;
 }
 
 async function failRun(scenario: Scenario) {
@@ -141,10 +142,15 @@ async function failRun(scenario: Scenario) {
               ? new Date(NOW.getTime() + 24 * 60 * MINUTE)
               : scenario.nextRunAt,
           watch: scenario.watch ?? null,
+          ...(scenario.endsAt
+            ? { endsAt: scenario.endsAt, active: true, watch: null, userId: "user-1" }
+            : {}),
+          ...(scenario.oneShot ? { userId: "user-1", active: false, lastRunAt: NOW } : {}),
         };
       }),
       count: vi.fn(async () => 0),
       deleteMany: vi.fn(async () => ({ count: 1 })),
+      updateMany: vi.fn(async () => ({ count: 1 })),
     },
     chatGroup: { findMany: vi.fn(async () => []) },
     event: { count: vi.fn(async () => scenario.toolCalls ?? 0) },
@@ -177,6 +183,9 @@ async function failRun(scenario: Scenario) {
         historyCompactedUpToSeq: null,
         nextMessageSeq: 1,
       })),
+    },
+    steeringMessage: {
+      findMany: vi.fn(async () => []),
     },
     message: {
       findMany: vi.fn(async () => []),
@@ -230,6 +239,7 @@ async function failRun(scenario: Scenario) {
             }
           : null,
       ),
+      findMany: vi.fn(async () => []),
     },
     deploymentSettings: {
       findUnique: vi.fn(async () => ({
@@ -402,7 +412,7 @@ describe("a routine run's prompt", () => {
   it("tells the bot it is one scheduled run, before the routine's own words", async () => {
     const { runtimeRun } = await failRun({ error: new Error("Invalid API key") });
     expect(prompt(runtimeRun)).toMatch(
-      /^This is one scheduled run of your routine "Inbox sweep": do the work now, and do not schedule it again\.\n\nSweep the inbox/,
+      /^This is one scheduled run of your routine "Inbox sweep": do the work now, and do not schedule it again\.[^\n]*\n\nSweep the inbox/,
     );
   });
 
@@ -412,8 +422,36 @@ describe("a routine run's prompt", () => {
       routineGone: true,
     });
     expect(prompt(runtimeRun)).toMatch(
-      /^This is one scheduled run of your routine: do the work now, and do not schedule it again\.\n\nSweep the inbox/,
+      /^This is one scheduled run of your routine: do the work now, and do not schedule it again\.[^\n]*\n\nSweep the inbox/,
     );
+  });
+
+  it("tells the bot when no run of the routine is left before its end", async () => {
+    const { runtimeRun } = await failRun({
+      error: new Error("Invalid API key"),
+      nextRunAt: null,
+      endsAt: new Date(NOW.getTime() + 60 * MINUTE),
+    });
+    expect(prompt(runtimeRun)).toContain(
+      "It is the last run: the routine reaches its end date and is deleted after it",
+    );
+  });
+
+  it("ends a routine whose last run fails for good, once none of its runs is under way", async () => {
+    const endsAt = new Date(NOW.getTime() + 60 * MINUTE);
+    const { prisma } = await failRun({
+      error: new Error("Invalid API key"),
+      nextRunAt: null,
+      endsAt,
+    });
+    expect(prisma.routine.deleteMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        active: true,
+        nextRunAt: null,
+        endsAt,
+        runs: { none: { status: { in: expect.any(Array) } } },
+      }),
+    });
   });
 
   it("leaves other runs and daily check-ins without it", async () => {

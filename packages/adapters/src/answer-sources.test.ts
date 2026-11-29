@@ -15,6 +15,7 @@ function trustContext(sources?: Map<string, { url: string; title: string }>) {
   return {
     searchResultUrls,
     ctx: {
+      computer: { modelSeesImages: false },
       trust: sources ? { sources, searchResultUrls } : { searchResultUrls },
       context: { signal: new AbortController().signal },
       providers: {

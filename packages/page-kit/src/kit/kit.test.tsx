@@ -502,6 +502,34 @@ describe("page kit", () => {
     expect(markup).toContain('stroke-dasharray="5 4"');
   });
 
+  it("widens a diagram's view to fit edge labels longer than its nodes", () => {
+    const nodes = [
+      { id: "sent", label: "Sent" },
+      { id: "done", label: "Done" },
+    ];
+    const long = "After reviewer approves the first draft";
+    const view = (edges: { from: string; to: string; label?: string }[]) => {
+      const box = /viewBox="([^"]+)"/.exec(
+        html(<Diagram nodes={nodes} edges={edges} maxWidth={100} />),
+      );
+      const [left = 0, , width = 0] = (box?.[1] ?? "").split(" ").map(Number);
+      return { left, right: left + width };
+    };
+    expect(view([{ from: "sent", to: "done" }])).toEqual({ left: -2, right: 98 });
+    expect(view([{ from: "sent", to: "done", label: "Next" }])).toEqual({ left: -2, right: 98 });
+    // Beside 96px nodes, about 260px of label widens the view to keep the words on screen.
+    const beside = view([{ from: "sent", to: "done", label: long }]);
+    expect(beside.right - beside.left).toBeGreaterThan(250);
+    expect(beside.right).toBeGreaterThan(240);
+    // A loop back runs right of the nodes, so its centred label widens both past the loop and left.
+    const loop = view([
+      { from: "sent", to: "done" },
+      { from: "done", to: "sent", label: long },
+    ]);
+    expect(loop.left).toBeLessThan(-2);
+    expect(loop.right).toBeGreaterThan(240);
+  });
+
   it("wraps diagram labels at word breaks and splits a word too long for a line", () => {
     expect(wrapText("Voice sidecar for LiveKit agents", 12)).toEqual([
       "Voice",

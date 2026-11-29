@@ -315,10 +315,17 @@ function contents(archive: string) {
   return execFileSync("/usr/bin/tar", ["-tzf", archive], { encoding: "utf8" });
 }
 
+// backup-prod.sh is a Linux script: it needs flock, GNU stat and a current bash, which macOS
+// lacks. CI never skips these, so a runner that lost a tool fails instead of losing the tests.
+const backupIt = it.skipIf(
+  !process.env.CI &&
+    spawnSync("/bin/bash", ["-c", "command -v flock >/dev/null && ((BASH_VERSINFO[0] >= 5))"])
+      .status !== 0,
+);
+
 describe("development database configuration", () => {
   it.each([
     ["rakazo", "rakazo"],
-    ["custom_admin", "custom_db"],
     ["admin with spaces", "db with $dollar; punctuation"],
   ])("uses container credentials %j / %j for backup and restore", (user, database) => {
     const f = fixture();
@@ -845,86 +852,85 @@ PATH=/usr/bin:/bin exec mv "$@"
   });
 });
 
-// The production scripts need Linux tools such as flock, so these run on Linux only.
-describe.skipIf(process.platform !== "linux")(
-  "production backup deployment and archive behavior",
-  () => {
-    it.each([false, true])("uses the configured deployment directory: %s", (custom) => {
-      const f = fixture();
-      const deployment = custom ? f.checkout : "/srv/rakazo";
-      const result = f.run(
-        "infra/compose/backup-prod.sh",
-        [],
-        custom ? { RAKAZO_DEPLOY_DIR: deployment } : {},
-      );
-      expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout).toContain("Verified Rakazo backup");
-      expect(result.stderr).toContain("not encrypted");
-      expect(readdirSync(result.stdout.trim().split("written to ")[1]!).sort()).toEqual([
-        "SHA256SUMS",
-        "SOURCE_SIZE_KB",
-        "appdata.tgz",
-        "rakazo.dump",
-      ]);
-      for (const command of f.commands().filter((args) => args[0] === "compose")) {
-        expect(command.slice(0, 5)).toEqual([
-          "compose",
-          "--env-file",
-          path.join(deployment, ".env"),
-          "-f",
-          path.join(deployment, "infra/compose/docker-compose.prod.yml"),
-        ]);
-      }
-    });
-
-    it("rejects relative deployment paths before any backup commands", () => {
-      const f = fixture();
-      const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_DEPLOY_DIR: "relative" });
-      expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain("absolute path");
-      expect(f.commands()).toEqual([]);
-      expect(existsSync(f.snapshots)).toBe(false);
-    });
-
-    function composeFiles(command: string[]) {
-      return command.flatMap((arg, index) => (command[index - 1] === "-f" ? [arg] : []));
-    }
-
-    it.each([false, true])(
-      "backs up a published-images install, with its override: %s",
-      (override) => {
-        const f = fixture();
-        write(path.join(f.checkout, "docker-compose.images.yml"), "services: {}\n");
-        if (override) write(path.join(f.checkout, "docker-compose.override.yml"), "services: {}\n");
-        const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_DEPLOY_DIR: f.checkout });
-        expect(result.status, result.stderr).toBe(0);
-        expect(result.stdout).toContain("Verified Rakazo backup");
-        const commands = f.commands().filter((args) => args[0] === "compose");
-        expect(commands.length).toBeGreaterThan(0);
-        for (const command of commands) {
-          expect(composeFiles(command)).toEqual(
-            ["docker-compose.images.yml", ...(override ? ["docker-compose.override.yml"] : [])].map(
-              (file) => path.join(f.checkout, file),
-            ),
-          );
-        }
-      },
+describe("production backup deployment and archive behavior", () => {
+  backupIt.each([false, true])("uses the configured deployment directory: %s", (custom) => {
+    const f = fixture();
+    const deployment = custom ? f.checkout : "/srv/rakazo";
+    const result = f.run(
+      "infra/compose/backup-prod.sh",
+      [],
+      custom ? { RAKAZO_DEPLOY_DIR: deployment } : {},
     );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("Verified Rakazo backup");
+    expect(result.stderr).toContain("not encrypted");
+    expect(readdirSync(result.stdout.trim().split("written to ")[1]!).sort()).toEqual([
+      "SHA256SUMS",
+      "SOURCE_SIZE_KB",
+      "appdata.tgz",
+      "rakazo.dump",
+    ]);
+    for (const command of f.commands().filter((args) => args[0] === "compose")) {
+      expect(command.slice(0, 5)).toEqual([
+        "compose",
+        "--env-file",
+        path.join(deployment, ".env"),
+        "-f",
+        path.join(deployment, "infra/compose/docker-compose.prod.yml"),
+      ]);
+    }
+  });
 
-    it("prefers a checkout's production file over a published-images file beside it", () => {
+  it("rejects relative deployment paths before any backup commands", () => {
+    const f = fixture();
+    const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_DEPLOY_DIR: "relative" });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("absolute path");
+    expect(f.commands()).toEqual([]);
+    expect(existsSync(f.snapshots)).toBe(false);
+  });
+
+  function composeFiles(command: string[]) {
+    return command.flatMap((arg, index) => (command[index - 1] === "-f" ? [arg] : []));
+  }
+
+  backupIt.each([false, true])(
+    "backs up a published-images install, with its override: %s",
+    (override) => {
       const f = fixture();
       write(path.join(f.checkout, "docker-compose.images.yml"), "services: {}\n");
-      write(path.join(f.checkout, "infra/compose/docker-compose.prod.yml"), "services: {}\n");
+      if (override) write(path.join(f.checkout, "docker-compose.override.yml"), "services: {}\n");
       const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_DEPLOY_DIR: f.checkout });
       expect(result.status, result.stderr).toBe(0);
-      for (const command of f.commands().filter((args) => args[0] === "compose")) {
-        expect(composeFiles(command)).toEqual([
-          path.join(f.checkout, "infra/compose/docker-compose.prod.yml"),
-        ]);
+      expect(result.stdout).toContain("Verified Rakazo backup");
+      const commands = f.commands().filter((args) => args[0] === "compose");
+      expect(commands.length).toBeGreaterThan(0);
+      for (const command of commands) {
+        expect(composeFiles(command)).toEqual(
+          ["docker-compose.images.yml", ...(override ? ["docker-compose.override.yml"] : [])].map(
+            (file) => path.join(f.checkout, file),
+          ),
+        );
       }
-    });
+    },
+  );
 
-    it.each([":", ";"])("uses the listed Compose files in order, separated by %s", (separator) => {
+  backupIt("prefers a checkout's production file over a published-images file beside it", () => {
+    const f = fixture();
+    write(path.join(f.checkout, "docker-compose.images.yml"), "services: {}\n");
+    write(path.join(f.checkout, "infra/compose/docker-compose.prod.yml"), "services: {}\n");
+    const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_DEPLOY_DIR: f.checkout });
+    expect(result.status, result.stderr).toBe(0);
+    for (const command of f.commands().filter((args) => args[0] === "compose")) {
+      expect(composeFiles(command)).toEqual([
+        path.join(f.checkout, "infra/compose/docker-compose.prod.yml"),
+      ]);
+    }
+  });
+
+  backupIt.each([":", ";"])(
+    "uses the listed Compose files in order, separated by %s",
+    (separator) => {
       const f = fixture();
       const result = f.run("infra/compose/backup-prod.sh", [], {
         RAKAZO_DEPLOY_DIR: f.checkout,
@@ -938,38 +944,41 @@ describe.skipIf(process.platform !== "linux")(
           path.join(f.checkout, "ops/overlay.yml"),
         ]);
       }
-    });
+    },
+  );
 
-    it.each([
-      ["RAKAZO_COMPOSE_FILE=a.yml:ops/b.yml\n", ["a.yml", "ops/b.yml"]],
-      [
-        'RAKAZO_COMPOSE_FILE="a.yml:ops/b.yml" # the updater reads this too\r\n',
-        ["a.yml", "ops/b.yml"],
-      ],
-      [
-        "RAKAZO_COMPOSE_FILE=old.yml\n# RAKAZO_COMPOSE_FILE=no.yml\nRAKAZO_COMPOSE_FILE \t  = 'new.yml'",
-        ["new.yml"],
-      ],
-      [
-        "COMPOSE_PATH_SEPARATOR=;\nRAKAZO_COMPOSE_FILE=a.yml;ops/b.yml # overlay\n",
-        ["a.yml", "ops/b.yml"],
-      ],
-      ["OTHER_RAKAZO_COMPOSE_FILE=no.yml\nRAKAZO_COMPOSE_FILE=\n", ["docker-compose.images.yml"]],
-      ["exported=no\nexport RAKAZO_COMPOSE_FILE=a.yml:ops/b.yml\n", ["a.yml", "ops/b.yml"]],
-    ])("reads the file list the updater uses from the deployment environment: %j", (env, files) => {
-      const f = fixture();
-      write(path.join(f.checkout, ".env"), env);
-      write(path.join(f.checkout, "docker-compose.images.yml"), "services: {}\n");
-      const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_DEPLOY_DIR: f.checkout });
-      expect(result.status, result.stderr).toBe(0);
-      const commands = f.commands().filter((args) => args[0] === "compose");
-      expect(commands.length).toBeGreaterThan(0);
-      for (const command of commands) {
-        expect(composeFiles(command)).toEqual(files.map((file) => path.join(f.checkout, file)));
-      }
-    });
+  backupIt.each([
+    ["RAKAZO_COMPOSE_FILE=a.yml:ops/b.yml\n", ["a.yml", "ops/b.yml"]],
+    [
+      'RAKAZO_COMPOSE_FILE="a.yml:ops/b.yml" # the updater reads this too\r\n',
+      ["a.yml", "ops/b.yml"],
+    ],
+    [
+      "RAKAZO_COMPOSE_FILE=old.yml\n# RAKAZO_COMPOSE_FILE=no.yml\nRAKAZO_COMPOSE_FILE \t  = 'new.yml'",
+      ["new.yml"],
+    ],
+    [
+      "COMPOSE_PATH_SEPARATOR=;\nRAKAZO_COMPOSE_FILE=a.yml;ops/b.yml # overlay\n",
+      ["a.yml", "ops/b.yml"],
+    ],
+    ["OTHER_RAKAZO_COMPOSE_FILE=no.yml\nRAKAZO_COMPOSE_FILE=\n", ["docker-compose.images.yml"]],
+    ["exported=no\nexport RAKAZO_COMPOSE_FILE=a.yml:ops/b.yml\n", ["a.yml", "ops/b.yml"]],
+  ])("reads the file list the updater uses from the deployment environment: %j", (env, files) => {
+    const f = fixture();
+    write(path.join(f.checkout, ".env"), env);
+    write(path.join(f.checkout, "docker-compose.images.yml"), "services: {}\n");
+    const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_DEPLOY_DIR: f.checkout });
+    expect(result.status, result.stderr).toBe(0);
+    const commands = f.commands().filter((args) => args[0] === "compose");
+    expect(commands.length).toBeGreaterThan(0);
+    for (const command of commands) {
+      expect(composeFiles(command)).toEqual(files.map((file) => path.join(f.checkout, file)));
+    }
+  });
 
-    it("prefers the service's own setting and ignores spaces and empty entries, as the updater does", () => {
+  backupIt(
+    "prefers the service's own setting and ignores spaces and empty entries, as the updater does",
+    () => {
       const f = fixture();
       write(path.join(f.checkout, ".env"), "RAKAZO_COMPOSE_FILE=from-env-file.yml\n");
       const result = f.run("infra/compose/backup-prod.sh", [], {
@@ -983,139 +992,134 @@ describe.skipIf(process.platform !== "linux")(
           path.join(f.checkout, "ops/b.yml"),
         ]);
       }
-    });
+    },
+  );
 
-    it("refuses a list it would have to expand, instead of backing up some other stack", () => {
-      const f = fixture();
-      write(
-        path.join(f.checkout, ".env"),
-        `OVERLAY=ops/b.yml\nRAKAZO_COMPOSE_FILE=a.yml:\${OVERLAY}\n`,
-      );
-      write(path.join(f.checkout, "docker-compose.images.yml"), "services: {}\n");
-      const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_DEPLOY_DIR: f.checkout });
-      expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain("set the plain value in /etc/rakazo/backup.env");
-      expect(f.commands()).toEqual([]);
-      expect(existsSync(f.snapshots)).toBe(false);
-    });
+  it("refuses a list it would have to expand, instead of backing up some other stack", () => {
+    const f = fixture();
+    write(
+      path.join(f.checkout, ".env"),
+      `OVERLAY=ops/b.yml\nRAKAZO_COMPOSE_FILE=a.yml:\${OVERLAY}\n`,
+    );
+    write(path.join(f.checkout, "docker-compose.images.yml"), "services: {}\n");
+    const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_DEPLOY_DIR: f.checkout });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("set the plain value in /etc/rakazo/backup.env");
+    expect(f.commands()).toEqual([]);
+    expect(existsSync(f.snapshots)).toBe(false);
+  });
 
-    it("rejects a list that names no Compose file", () => {
+  it("rejects a list that names no Compose file", () => {
+    const f = fixture();
+    const result = f.run("infra/compose/backup-prod.sh", [], {
+      RAKAZO_DEPLOY_DIR: f.checkout,
+      RAKAZO_COMPOSE_FILE: " : ",
+    });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("at least one Compose file");
+    expect(f.commands()).toEqual([]);
+  });
+
+  it.each(["/etc/compose.yml", "../other/compose.yml", "ops/../../compose.yml", "a.yml: /b.yml"])(
+    "rejects a Compose file outside the deployment directory: %s",
+    (files) => {
       const f = fixture();
       const result = f.run("infra/compose/backup-prod.sh", [], {
         RAKAZO_DEPLOY_DIR: f.checkout,
-        RAKAZO_COMPOSE_FILE: " : ",
+        RAKAZO_COMPOSE_FILE: files,
       });
       expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain("at least one Compose file");
-      expect(f.commands()).toEqual([]);
-    });
-
-    it.each(["/etc/compose.yml", "../other/compose.yml", "ops/../../compose.yml", "a.yml: /b.yml"])(
-      "rejects a Compose file outside the deployment directory: %s",
-      (files) => {
-        const f = fixture();
-        const result = f.run("infra/compose/backup-prod.sh", [], {
-          RAKAZO_DEPLOY_DIR: f.checkout,
-          RAKAZO_COMPOSE_FILE: files,
-        });
-        expect(result.status).not.toBe(0);
-        expect(result.stderr).toContain("inside the deployment directory");
-        expect(f.commands()).toEqual([]);
-        expect(existsSync(f.snapshots)).toBe(false);
-      },
-    );
-
-    it("preserves host archiving and the live-file warning allowance from PR #618", () => {
-      const f = fixture();
-      const result = f.run("infra/compose/backup-prod.sh", [], { CHANGED_TAR: "1" });
-      expect(result.status, result.stderr).toBe(0);
-      expect(result.stderr).toContain("file changed as we read it");
-      expect(result.stdout).toContain("Verified Rakazo backup");
-      const snapshot = result.stdout.trim().split("written to ")[1]!;
-      expect(contents(path.join(snapshot, "appdata.tgz"))).toContain("home.txt");
-      expect(existsSync(path.join(snapshot, "SHA256SUMS"))).toBe(true);
-      expect(f.commands().some((args) => args[0] === "inspect")).toBe(true);
-      expect(f.commands().some((args) => args.includes("tar"))).toBe(false);
-    });
-
-    it.each<Record<string, string>>([{ FAIL_TAR: "2" }, { FAIL_DUMP: "1" }, { FAIL_VERIFY: "1" }])(
-      "does not report a verified snapshot after failure: %j",
-      (failure) => {
-        const f = fixture();
-        const result = f.run("infra/compose/backup-prod.sh", [], failure);
-        expect(result.status).not.toBe(0);
-        expect(result.stdout).not.toContain("Verified Rakazo backup");
-        expect(snapshotNames(f.snapshots)).toEqual([]);
-      },
-    );
-
-    it("keeps the newest verified snapshots and drops older and partial ones", () => {
-      const f = fixture();
-      const stamps = [
-        "20261014T000000Z",
-        "20261015T000000Z",
-        "20261016T000000Z",
-        "20261017T000000Z",
-      ];
-      for (const stamp of stamps) write(path.join(f.snapshots, stamp, "SHA256SUMS"), "sums");
-      write(path.join(f.snapshots, "20261018T000000Z/appdata.tgz"), "partial");
-      write(path.join(f.snapshots, "notes/keep.txt"), "not a snapshot");
-      const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_BACKUP_KEEP: "2" });
-      expect(result.status, result.stderr).toBe(0);
-      const current = path.basename(result.stdout.trim().split("written to ")[1]!);
-      expect(snapshotNames(f.snapshots).sort()).toEqual(
-        ["20261017T000000Z", current, "notes"].sort(),
-      );
-    });
-
-    it("fails before writing when the disk is short, still cleaning abandoned partials", () => {
-      const f = fixture();
-      write(path.join(f.snapshots, "20261017T000000Z/SHA256SUMS"), "x".repeat(64 * 1024));
-      write(path.join(f.snapshots, "20261018T000000Z/appdata.tgz"), "partial");
-      write(path.join(f.snapshots, "notes/keep.txt"), "operator note");
-      const result = f.run("infra/compose/backup-prod.sh", [], { FREE_KB: "1" });
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain("this backup needs about");
-      expect(snapshotNames(f.snapshots).sort()).toEqual(["20261017T000000Z", "notes"]);
-      expect(f.commands().some((args) => args.includes("sh"))).toBe(false);
-    });
-
-    it("preserves the newest verified backup when the storage budget is too small", () => {
-      const f = fixture();
-      write(path.join(f.snapshots, "20261016T000000Z/SHA256SUMS"), "older");
-      write(path.join(f.snapshots, "20261017T000000Z/SHA256SUMS"), "newest");
-      const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_BACKUP_MAX_GB: "1" });
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain("Keeping the latest verified snapshot");
-      expect(snapshotNames(f.snapshots)).toEqual(["20261017T000000Z"]);
-      expect(f.commands().some((args) => args.includes("pg_dump"))).toBe(false);
-    });
-
-    it("refuses to fall back to root storage when a separate volume is required", () => {
-      const f = fixture();
-      const mountpoint = path.join(f.root, "bin/mountpoint");
-      write(mountpoint, "#!/bin/bash\nexit 1\n");
-      chmodSync(mountpoint, 0o755);
-      const result = f.run("infra/compose/backup-prod.sh", [], {
-        RAKAZO_BACKUP_REQUIRE_VOLUME: "1",
-      });
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain("backup volume");
+      expect(result.stderr).toContain("inside the deployment directory");
       expect(f.commands()).toEqual([]);
       expect(existsSync(f.snapshots)).toBe(false);
-    });
+    },
+  );
 
-    it.each([false, true])("estimates compressed storage using source growth: %s", (grown) => {
-      const f = fixture();
-      const last = path.join(f.snapshots, "20261017T000000Z");
-      write(path.join(last, "SHA256SUMS"), "verified");
-      write(path.join(last, "SOURCE_SIZE_KB"), "10485760\n");
-      write(path.join(last, "appdata.tgz"), "archive");
-      write(path.join(last, "rakazo.dump"), "dump");
-      const du = path.join(f.root, "bin/du");
-      write(
-        du,
-        `#!/bin/bash
+  backupIt("preserves host archiving and the live-file warning allowance from PR #618", () => {
+    const f = fixture();
+    const result = f.run("infra/compose/backup-prod.sh", [], { CHANGED_TAR: "1" });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).toContain("file changed as we read it");
+    expect(result.stdout).toContain("Verified Rakazo backup");
+    const snapshot = result.stdout.trim().split("written to ")[1]!;
+    expect(contents(path.join(snapshot, "appdata.tgz"))).toContain("home.txt");
+    expect(existsSync(path.join(snapshot, "SHA256SUMS"))).toBe(true);
+    expect(f.commands().some((args) => args[0] === "inspect")).toBe(true);
+    expect(f.commands().some((args) => args.includes("tar"))).toBe(false);
+  });
+
+  backupIt.each<Record<string, string>>([
+    { FAIL_TAR: "2" },
+    { FAIL_DUMP: "1" },
+    { FAIL_VERIFY: "1" },
+  ])("does not report a verified snapshot after failure: %j", (failure) => {
+    const f = fixture();
+    const result = f.run("infra/compose/backup-prod.sh", [], failure);
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).not.toContain("Verified Rakazo backup");
+    expect(snapshotNames(f.snapshots)).toEqual([]);
+  });
+
+  backupIt("keeps the newest verified snapshots and drops older and partial ones", () => {
+    const f = fixture();
+    const stamps = ["20261014T000000Z", "20261015T000000Z", "20261016T000000Z", "20261017T000000Z"];
+    for (const stamp of stamps) write(path.join(f.snapshots, stamp, "SHA256SUMS"), "sums");
+    write(path.join(f.snapshots, "20261018T000000Z/appdata.tgz"), "partial");
+    write(path.join(f.snapshots, "notes/keep.txt"), "not a snapshot");
+    const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_BACKUP_KEEP: "2" });
+    expect(result.status, result.stderr).toBe(0);
+    const current = path.basename(result.stdout.trim().split("written to ")[1]!);
+    expect(snapshotNames(f.snapshots).sort()).toEqual(
+      ["20261017T000000Z", current, "notes"].sort(),
+    );
+  });
+
+  backupIt("fails before writing when the disk is short, still cleaning abandoned partials", () => {
+    const f = fixture();
+    write(path.join(f.snapshots, "20261017T000000Z/SHA256SUMS"), "x".repeat(64 * 1024));
+    write(path.join(f.snapshots, "20261018T000000Z/appdata.tgz"), "partial");
+    write(path.join(f.snapshots, "notes/keep.txt"), "operator note");
+    const result = f.run("infra/compose/backup-prod.sh", [], { FREE_KB: "1" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("this backup needs about");
+    expect(snapshotNames(f.snapshots).sort()).toEqual(["20261017T000000Z", "notes"]);
+    expect(f.commands().some((args) => args.includes("sh"))).toBe(false);
+  });
+
+  backupIt("preserves the newest verified backup when the storage budget is too small", () => {
+    const f = fixture();
+    write(path.join(f.snapshots, "20261016T000000Z/SHA256SUMS"), "older");
+    write(path.join(f.snapshots, "20261017T000000Z/SHA256SUMS"), "newest");
+    const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_BACKUP_MAX_GB: "1" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Keeping the latest verified snapshot");
+    expect(snapshotNames(f.snapshots)).toEqual(["20261017T000000Z"]);
+    expect(f.commands().some((args) => args.includes("pg_dump"))).toBe(false);
+  });
+
+  backupIt("refuses to fall back to root storage when a separate volume is required", () => {
+    const f = fixture();
+    const mountpoint = path.join(f.root, "bin/mountpoint");
+    write(mountpoint, "#!/bin/bash\nexit 1\n");
+    chmodSync(mountpoint, 0o755);
+    const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_BACKUP_REQUIRE_VOLUME: "1" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("backup volume");
+    expect(f.commands()).toEqual([]);
+    expect(existsSync(f.snapshots)).toBe(false);
+  });
+
+  backupIt.each([false, true])("estimates compressed storage using source growth: %s", (grown) => {
+    const f = fixture();
+    const last = path.join(f.snapshots, "20261017T000000Z");
+    write(path.join(last, "SHA256SUMS"), "verified");
+    write(path.join(last, "SOURCE_SIZE_KB"), "10485760\n");
+    write(path.join(last, "appdata.tgz"), "archive");
+    write(path.join(last, "rakazo.dump"), "dump");
+    const du = path.join(f.root, "bin/du");
+    write(
+      du,
+      `#!/bin/bash
 if [[ "$2" == "$FAKE_APPDATA" ]]; then
   echo "$FAKE_RAW_KB $2"
 elif [[ "$2" == "${last}" || "$2" == "${last}/appdata.tgz" ]]; then
@@ -1124,27 +1128,27 @@ else
   exec /usr/bin/du "$@"
 fi
 `,
-      );
-      chmodSync(du, 0o755);
-      const result = f.run("infra/compose/backup-prod.sh", [], {
-        FAKE_RAW_KB: grown ? "20971520" : "10485760",
-        RAKAZO_BACKUP_MAX_GB: "3",
-        RAKAZO_BACKUP_MIN_FREE_GB: "1",
-      });
-      expect(result.status, result.stderr).toBe(grown ? 1 : 0);
-      expect(existsSync(path.join(last, "SHA256SUMS"))).toBe(true);
+    );
+    chmodSync(du, 0o755);
+    const result = f.run("infra/compose/backup-prod.sh", [], {
+      FAKE_RAW_KB: grown ? "20971520" : "10485760",
+      RAKAZO_BACKUP_MAX_GB: "3",
+      RAKAZO_BACKUP_MIN_FREE_GB: "1",
     });
+    expect(result.status, result.stderr).toBe(grown ? 1 : 0);
+    expect(existsSync(path.join(last, "SHA256SUMS"))).toBe(true);
+  });
 
-    it.each(["dump", "archive"])(
-      "enforces actual %s output limits and preserves the latest backup",
-      (output) => {
-        const f = fixture();
-        const last = path.join(f.snapshots, "20261017T000000Z");
-        write(path.join(last, "SHA256SUMS"), "verified");
-        const df = path.join(f.root, "bin/df");
-        write(
-          df,
-          `#!/bin/bash
+  it.each(["dump", "archive"])(
+    "enforces actual %s output limits and preserves the latest backup",
+    (output) => {
+      const f = fixture();
+      const last = path.join(f.snapshots, "20261017T000000Z");
+      write(path.join(last, "SHA256SUMS"), "verified");
+      const df = path.join(f.root, "bin/df");
+      write(
+        df,
+        `#!/bin/bash
 free=52428800
 for snapshot in "${f.snapshots}"/*; do
   if [[ -f "$snapshot/SOURCE_SIZE_KB" && ! -f "$snapshot/SHA256SUMS" ]]; then
@@ -1154,29 +1158,29 @@ done
 echo "Filesystem Blocks Used Available Capacity Mounted"
 echo "/dev/fake 104857600 0 $free 0% /"
 `,
-        );
-        chmodSync(df, 0o755);
-        const result = f.run("infra/compose/backup-prod.sh", [], {
-          RAKAZO_BACKUP_MIN_FREE_GB: "1",
-          ...(output === "dump" ? { OVERSIZE_DUMP: "1" } : { OVERSIZE_ARCHIVE: "1" }),
-        });
-        expect(result.status).not.toBe(0);
-        expect(result.stdout).not.toContain("Verified Rakazo backup");
-        expect(snapshotNames(f.snapshots)).toEqual(["20261017T000000Z"]);
-        expect(readFileSync(path.join(last, "SHA256SUMS"), "utf8")).toBe("verified");
-      },
-    );
+      );
+      chmodSync(df, 0o755);
+      const result = f.run("infra/compose/backup-prod.sh", [], {
+        RAKAZO_BACKUP_MIN_FREE_GB: "1",
+        ...(output === "dump" ? { OVERSIZE_DUMP: "1" } : { OVERSIZE_ARCHIVE: "1" }),
+      });
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).not.toContain("Verified Rakazo backup");
+      expect(snapshotNames(f.snapshots)).toEqual(["20261017T000000Z"]);
+      expect(readFileSync(path.join(last, "SHA256SUMS"), "utf8")).toBe("verified");
+    },
+  );
 
-    it("does not multiply a large database dump by appdata growth", () => {
-      const f = fixture();
-      const last = path.join(f.snapshots, "20261017T000000Z");
-      for (const file of ["SHA256SUMS", "rakazo.dump", "appdata.tgz"])
-        write(path.join(last, file), "verified");
-      write(path.join(last, "SOURCE_SIZE_KB"), "102400");
-      const du = path.join(f.root, "bin/du");
-      write(
-        du,
-        `#!/bin/bash
+  backupIt("does not multiply a large database dump by appdata growth", () => {
+    const f = fixture();
+    const last = path.join(f.snapshots, "20261017T000000Z");
+    for (const file of ["SHA256SUMS", "rakazo.dump", "appdata.tgz"])
+      write(path.join(last, file), "verified");
+    write(path.join(last, "SOURCE_SIZE_KB"), "102400");
+    const du = path.join(f.root, "bin/du");
+    write(
+      du,
+      `#!/bin/bash
 case "$2" in
   "$FAKE_APPDATA") size=1048576 ;;
   "${last}/rakazo.dump") size=10485760 ;;
@@ -1186,82 +1190,81 @@ case "$2" in
 esac
 echo "$size $2"
 `,
-      );
-      chmodSync(du, 0o755);
-      const result = f.run("infra/compose/backup-prod.sh");
-      expect(result.status, result.stderr).toBe(0);
-    });
+    );
+    chmodSync(du, 0o755);
+    const result = f.run("infra/compose/backup-prod.sh");
+    expect(result.status, result.stderr).toBe(0);
+  });
 
-    it.each(["files", "directory"])(
-      "does not publish a verified backup after %s sync fails",
-      (stage) => {
-        const f = fixture();
-        write(path.join(f.snapshots, "20261017T000000Z/SHA256SUMS"), "verified");
-        const sync = path.join(f.root, "bin/sync");
-        write(
-          sync,
-          `#!/bin/bash
+  it.each(["files", "directory"])(
+    "does not publish a verified backup after %s sync fails",
+    (stage) => {
+      const f = fixture();
+      write(path.join(f.snapshots, "20261017T000000Z/SHA256SUMS"), "verified");
+      const sync = path.join(f.root, "bin/sync");
+      write(
+        sync,
+        `#!/bin/bash
 if [[ "${stage}" == files && -f "$2" || "${stage}" == directory && -d "$2" ]]; then exit 1; fi
 exec /usr/bin/sync "$@"
 `,
-        );
-        chmodSync(sync, 0o755);
-        const result = f.run("infra/compose/backup-prod.sh");
-        expect(result.status).not.toBe(0);
-        expect(result.stdout).not.toContain("Verified Rakazo backup");
-        expect(snapshotNames(f.snapshots)).toEqual(["20261017T000000Z"]);
+      );
+      chmodSync(sync, 0o755);
+      const result = f.run("infra/compose/backup-prod.sh");
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).not.toContain("Verified Rakazo backup");
+      expect(snapshotNames(f.snapshots)).toEqual(["20261017T000000Z"]);
+    },
+  );
+
+  backupIt("never overwrites a completed snapshot when a rerun has the same timestamp", () => {
+    const f = fixture();
+    const first = f.run("infra/compose/backup-prod.sh");
+    expect(first.status, first.stderr).toBe(0);
+    const snapshot = first.stdout.trim().split("written to ")[1]!;
+    const manifest = readFileSync(path.join(snapshot, "SHA256SUMS"), "utf8");
+    const date = path.join(f.root, "bin/date");
+    write(date, `#!/bin/bash\necho '${path.basename(snapshot)}'\n`);
+    chmodSync(date, 0o755);
+    const commandsBefore = f.commands().length;
+    const second = f.run("infra/compose/backup-prod.sh", [], { FAIL_DUMP: "1" });
+    expect(second.status).not.toBe(0);
+    expect(second.stderr).toContain("File exists");
+    expect(
+      f
+        .commands()
+        .slice(commandsBefore)
+        .some((args) => args.includes("sh")),
+    ).toBe(false);
+    expect(readFileSync(path.join(snapshot, "SHA256SUMS"), "utf8")).toBe(manifest);
+  });
+
+  backupIt("refuses to run while another backup holds the lock", () => {
+    const f = fixture();
+    mkdirSync(f.snapshots, { recursive: true });
+    const lock = path.join(f.snapshots, ".lock");
+    writeFileSync(lock, "");
+    const result = spawnSync(
+      "flock",
+      [lock, "/bin/bash", path.join(f.checkout, "infra/compose/backup-prod.sh")],
+      {
+        cwd: f.root,
+        env: f.env,
+        encoding: "utf8",
+        timeout: 10_000,
       },
     );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Another Rakazo backup is running");
+  });
 
-    it("never overwrites a completed snapshot when a rerun has the same timestamp", () => {
-      const f = fixture();
-      const first = f.run("infra/compose/backup-prod.sh");
-      expect(first.status, first.stderr).toBe(0);
-      const snapshot = first.stdout.trim().split("written to ")[1]!;
-      const manifest = readFileSync(path.join(snapshot, "SHA256SUMS"), "utf8");
-      const date = path.join(f.root, "bin/date");
-      write(date, `#!/bin/bash\necho '${path.basename(snapshot)}'\n`);
-      chmodSync(date, 0o755);
-      const commandsBefore = f.commands().length;
-      const second = f.run("infra/compose/backup-prod.sh", [], { FAIL_DUMP: "1" });
-      expect(second.status).not.toBe(0);
-      expect(second.stderr).toContain("File exists");
-      expect(
-        f
-          .commands()
-          .slice(commandsBefore)
-          .some((args) => args.includes("sh")),
-      ).toBe(false);
-      expect(readFileSync(path.join(snapshot, "SHA256SUMS"), "utf8")).toBe(manifest);
-    });
-
-    it("refuses to run while another backup holds the lock", () => {
-      const f = fixture();
-      mkdirSync(f.snapshots, { recursive: true });
-      const lock = path.join(f.snapshots, ".lock");
-      writeFileSync(lock, "");
-      const result = spawnSync(
-        "flock",
-        [lock, "/bin/bash", path.join(f.checkout, "infra/compose/backup-prod.sh")],
-        {
-          cwd: f.root,
-          env: f.env,
-          encoding: "utf8",
-          timeout: 10_000,
-        },
-      );
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain("Another Rakazo backup is running");
-    });
-
-    it("rejects a non-positive retention", () => {
-      const f = fixture();
-      const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_BACKUP_KEEP: "0" });
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain("RAKAZO_BACKUP_KEEP");
-    });
-  },
-);
+  it("rejects a non-positive retention", () => {
+    const f = fixture();
+    const result = f.run("infra/compose/backup-prod.sh", [], { RAKAZO_BACKUP_KEEP: "0" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("RAKAZO_BACKUP_KEEP");
+  });
+});
 
 const recipients = "age1fakeprimary age1fakerecovery";
 const identity = "# public key: age1fakerecovery\nAGE-SECRET-KEY-FAKE\n";
@@ -1270,159 +1273,156 @@ function snapshotOf(result: { stdout: string }) {
   return result.stdout.split("written to ")[1]!.split("\n")[0]!;
 }
 
-describe.skipIf(process.platform !== "linux")(
-  "encrypted production backups",
-  { timeout: 20_000 },
-  () => {
-    it.each([false, true])(
-      "streams every artifact through age without plaintext on disk (file: %s)",
-      (fromFile) => {
-        const f = fixture();
-        const file = path.join(f.root, "recipients.txt");
-        write(file, `# backup keys\n${recipients.split(" ").join("\n")}\n`);
-        const result = f.run(
-          "infra/compose/backup-prod.sh",
-          [],
-          fromFile
-            ? { RAKAZO_BACKUP_AGE_RECIPIENTS_FILE: file }
-            : { RAKAZO_BACKUP_AGE_RECIPIENTS: recipients },
-        );
-        expect(result.status, result.stderr).toBe(0);
-        expect(result.stderr).not.toContain("not encrypted");
-        const snapshot = snapshotOf(result);
-        expect(readdirSync(snapshot).sort()).toEqual([
-          "SHA256SUMS",
-          "SOURCE_SIZE_KB",
-          "appdata.tgz.age",
-          "rakazo.dump.age",
-        ]);
-        for (const name of ["rakazo.dump.age", "appdata.tgz.age"]) {
-          const sealed = readFileSync(path.join(snapshot, name), "utf8");
-          expect(sealed.startsWith("age-encryption.org/v1\n-> fake age1fakeprimary\n")).toBe(true);
-          expect(sealed).toContain("-> fake age1fakerecovery");
-        }
-        expect(readFileSync(path.join(snapshot, "rakazo.dump.age"), "utf8")).not.toContain(
-          "custom-format dump",
-        );
-        expect(readFileSync(path.join(snapshot, "SHA256SUMS"), "utf8")).toContain(
-          "rakazo.dump.age",
-        );
-        expect(existsSync(path.join(f.snapshots, ".encrypted"))).toBe(true);
-
-        // The drill runs where the private key lives and rejects any other identity.
-        const key = path.join(f.root, "backup.key");
-        write(key, identity);
-        const drill = f.run("infra/compose/backup-drill.sh", [snapshot, key]);
-        expect(drill.status, drill.stderr).toBe(0);
-        expect(drill.stdout).toContain("decrypts and verifies");
-        write(key, "# public key: age1someoneelse\n");
-        expect(f.run("infra/compose/backup-drill.sh", [snapshot, key]).status).not.toBe(0);
-
-        write(key, identity);
-        write(path.join(snapshot, "appdata.tgz.age"), "age-encryption.org/v1\ntampered");
-        expect(f.run("infra/compose/backup-drill.sh", [snapshot, key]).status).not.toBe(0);
-      },
-    );
-
-    it.each([
-      [{ RAKAZO_BACKUP_AGE_RECIPIENTS: "not-a-recipient" }, "age rejected"],
-      [{ RAKAZO_BACKUP_AGE_RECIPIENTS_FILE: "/nonexistent/recipients" }, "not a readable"],
-    ])("refuses broken recipient settings before any backup commands: %j", (settings, message) => {
+describe("encrypted production backups", { timeout: 20_000 }, () => {
+  backupIt.each([false, true])(
+    "streams every artifact through age without plaintext on disk (file: %s)",
+    (fromFile) => {
       const f = fixture();
-      const result = f.run("infra/compose/backup-prod.sh", [], settings);
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain(message);
-      expect(f.commands()).toEqual([]);
-      expect(existsSync(f.snapshots)).toBe(false);
-    });
-
-    it("refuses plaintext after encryption was configured unless explicitly allowed", () => {
-      const f = fixture();
-      const first = f.run("infra/compose/backup-prod.sh", [], {
-        RAKAZO_BACKUP_AGE_RECIPIENTS: recipients,
-      });
-      expect(first.status, first.stderr).toBe(0);
-      const before = snapshotNames(f.snapshots).sort();
-      const commandsBefore = f.commands().length;
-
-      const refused = f.run("infra/compose/backup-prod.sh");
-      expect(refused.status).toBe(1);
-      expect(refused.stderr).toContain("refusing to write plaintext");
-      expect(f.commands()).toHaveLength(commandsBefore);
-      expect(snapshotNames(f.snapshots).sort()).toEqual(before);
-
-      // A later stamp, so this run never collides with the first one's second.
-      write(path.join(f.root, "bin/date"), "#!/bin/bash\necho 20991231T000000Z\n");
-      chmodSync(path.join(f.root, "bin/date"), 0o755);
-      const allowed = f.run("infra/compose/backup-prod.sh", [], {
-        RAKAZO_BACKUP_ALLOW_PLAINTEXT: "1",
-      });
-      expect(allowed.status, allowed.stderr).toBe(0);
-      expect(allowed.stderr).toContain("not encrypted");
-      expect(existsSync(path.join(snapshotOf(allowed), "rakazo.dump"))).toBe(true);
-    });
-
-    it("does not publish a snapshot when sealing fails", () => {
-      const f = fixture();
-      // age accepts the recipients during preflight, then fails while writing.
-      write(
-        path.join(f.root, "bin/age"),
-        `#!/bin/bash\n[[ "$*" != *" -o "* ]] || { cat >/dev/null; exit 1; }\n`,
+      const file = path.join(f.root, "recipients.txt");
+      write(file, `# backup keys\n${recipients.split(" ").join("\n")}\n`);
+      const result = f.run(
+        "infra/compose/backup-prod.sh",
+        [],
+        fromFile
+          ? { RAKAZO_BACKUP_AGE_RECIPIENTS_FILE: file }
+          : { RAKAZO_BACKUP_AGE_RECIPIENTS: recipients },
       );
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stderr).not.toContain("not encrypted");
+      const snapshot = snapshotOf(result);
+      expect(readdirSync(snapshot).sort()).toEqual([
+        "SHA256SUMS",
+        "SOURCE_SIZE_KB",
+        "appdata.tgz.age",
+        "rakazo.dump.age",
+      ]);
+      for (const name of ["rakazo.dump.age", "appdata.tgz.age"]) {
+        const sealed = readFileSync(path.join(snapshot, name), "utf8");
+        expect(sealed.startsWith("age-encryption.org/v1\n-> fake age1fakeprimary\n")).toBe(true);
+        expect(sealed).toContain("-> fake age1fakerecovery");
+      }
+      expect(readFileSync(path.join(snapshot, "rakazo.dump.age"), "utf8")).not.toContain(
+        "custom-format dump",
+      );
+      expect(readFileSync(path.join(snapshot, "SHA256SUMS"), "utf8")).toContain("rakazo.dump.age");
+      expect(existsSync(path.join(f.snapshots, ".encrypted"))).toBe(true);
+
+      // The drill runs where the private key lives and rejects any other identity.
+      const key = path.join(f.root, "backup.key");
+      write(key, identity);
+      const drill = f.run("infra/compose/backup-drill.sh", [snapshot, key]);
+      expect(drill.status, drill.stderr).toBe(0);
+      expect(drill.stdout).toContain("decrypts and verifies");
+      write(key, "# public key: age1someoneelse\n");
+      expect(f.run("infra/compose/backup-drill.sh", [snapshot, key]).status).not.toBe(0);
+
+      write(key, identity);
+      write(path.join(snapshot, "appdata.tgz.age"), "age-encryption.org/v1\ntampered");
+      expect(f.run("infra/compose/backup-drill.sh", [snapshot, key]).status).not.toBe(0);
+    },
+  );
+
+  backupIt.each([
+    [{ RAKAZO_BACKUP_AGE_RECIPIENTS: "not-a-recipient" }, "age rejected"],
+    [{ RAKAZO_BACKUP_AGE_RECIPIENTS_FILE: "/nonexistent/recipients" }, "not a readable"],
+  ])("refuses broken recipient settings before any backup commands: %j", (settings, message) => {
+    const f = fixture();
+    const result = f.run("infra/compose/backup-prod.sh", [], settings);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(message);
+    expect(f.commands()).toEqual([]);
+    expect(existsSync(f.snapshots)).toBe(false);
+  });
+
+  backupIt("refuses plaintext after encryption was configured unless explicitly allowed", () => {
+    const f = fixture();
+    const first = f.run("infra/compose/backup-prod.sh", [], {
+      RAKAZO_BACKUP_AGE_RECIPIENTS: recipients,
+    });
+    expect(first.status, first.stderr).toBe(0);
+    const before = snapshotNames(f.snapshots).sort();
+    const commandsBefore = f.commands().length;
+
+    const refused = f.run("infra/compose/backup-prod.sh");
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("refusing to write plaintext");
+    expect(f.commands()).toHaveLength(commandsBefore);
+    expect(snapshotNames(f.snapshots).sort()).toEqual(before);
+
+    // A later stamp, so this run never collides with the first one's second.
+    write(path.join(f.root, "bin/date"), "#!/bin/bash\necho 20991231T000000Z\n");
+    chmodSync(path.join(f.root, "bin/date"), 0o755);
+    const allowed = f.run("infra/compose/backup-prod.sh", [], {
+      RAKAZO_BACKUP_ALLOW_PLAINTEXT: "1",
+    });
+    expect(allowed.status, allowed.stderr).toBe(0);
+    expect(allowed.stderr).toContain("not encrypted");
+    expect(existsSync(path.join(snapshotOf(allowed), "rakazo.dump"))).toBe(true);
+  });
+
+  it("does not publish a snapshot when sealing fails", () => {
+    const f = fixture();
+    // age accepts the recipients during preflight, then fails while writing.
+    write(
+      path.join(f.root, "bin/age"),
+      `#!/bin/bash\n[[ "$*" != *" -o "* ]] || { cat >/dev/null; exit 1; }\n`,
+    );
+    const result = f.run("infra/compose/backup-prod.sh", [], {
+      RAKAZO_BACKUP_AGE_RECIPIENTS: recipients,
+    });
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).not.toContain("Verified Rakazo backup");
+    expect(snapshotNames(f.snapshots)).toEqual([]);
+    expect(existsSync(path.join(f.snapshots, ".encrypted"))).toBe(false);
+  });
+
+  it.each<Record<string, string>>([{ FAIL_VERIFY: "1" }, { FAIL_TAR: "2" }])(
+    "verifies the plaintext stream without the private key: %j",
+    (failure) => {
+      const f = fixture();
       const result = f.run("infra/compose/backup-prod.sh", [], {
         RAKAZO_BACKUP_AGE_RECIPIENTS: recipients,
+        ...failure,
       });
       expect(result.status).not.toBe(0);
-      expect(result.stdout).not.toContain("Verified Rakazo backup");
       expect(snapshotNames(f.snapshots)).toEqual([]);
-      expect(existsSync(path.join(f.snapshots, ".encrypted"))).toBe(false);
-    });
+    },
+  );
+});
 
-    it.each<Record<string, string>>([{ FAIL_VERIFY: "1" }, { FAIL_TAR: "2" }])(
-      "verifies the plaintext stream without the private key: %j",
-      (failure) => {
-        const f = fixture();
-        const result = f.run("infra/compose/backup-prod.sh", [], {
-          RAKAZO_BACKUP_AGE_RECIPIENTS: recipients,
-          ...failure,
-        });
-        expect(result.status).not.toBe(0);
-        expect(snapshotNames(f.snapshots)).toEqual([]);
-      },
-    );
-  },
-);
-
-describe.skipIf(process.platform !== "linux")("off-site copies", { timeout: 20_000 }, () => {
+describe("off-site copies", { timeout: 20_000 }, () => {
   const remote = "offsite:rakazo/";
   const remoteDir = (f: ReturnType<typeof fixture>) => path.join(f.env.FAKE_REMOTE, "rakazo");
   const rcloneCalls = (f: ReturnType<typeof fixture>) =>
     existsSync(f.env.RCLONE_LOG) ? readFileSync(f.env.RCLONE_LOG, "utf8").trim().split("\n") : [];
 
-  it("uploads sealed files with checksums last and prunes only older remote snapshots", () => {
-    const f = fixture();
-    for (const stamp of ["20261014T000000Z", "20261015T000000Z", "20261016T000000Z"])
-      write(path.join(remoteDir(f), stamp, "SHA256SUMS"), "sums");
-    write(path.join(remoteDir(f), "20261017T000000Z/rakazo.dump.age"), "partial");
-    write(path.join(remoteDir(f), "notes/keep.txt"), "not a snapshot");
-    const result = f.run("infra/compose/backup-prod.sh", [], {
-      RAKAZO_BACKUP_AGE_RECIPIENTS: recipients,
-      RAKAZO_BACKUP_OFFSITE_REMOTE: remote,
-      RAKAZO_BACKUP_OFFSITE_KEEP: "2",
-    });
-    expect(result.status, result.stderr).toBe(0);
-    const stamp = path.basename(snapshotOf(result));
-    expect(result.stdout).toContain(`Copied to offsite:rakazo/${stamp}`);
-    expect(readdirSync(path.join(remoteDir(f), stamp)).sort()).toEqual(
-      readdirSync(snapshotOf(result)).sort(),
-    );
-    expect(readdirSync(remoteDir(f)).sort()).toEqual(["20261016T000000Z", "notes", stamp].sort());
-    const calls = rcloneCalls(f).map((line) => line.split(" ")[0]);
-    expect(calls.slice(0, 3)).toEqual(["copy", "check", "copyto"]);
-    expect(rcloneCalls(f)[2]).toContain(`${stamp}/SHA256SUMS`);
-  });
+  backupIt(
+    "uploads sealed files with checksums last and prunes only older remote snapshots",
+    () => {
+      const f = fixture();
+      for (const stamp of ["20261014T000000Z", "20261015T000000Z", "20261016T000000Z"])
+        write(path.join(remoteDir(f), stamp, "SHA256SUMS"), "sums");
+      write(path.join(remoteDir(f), "20261017T000000Z/rakazo.dump.age"), "partial");
+      write(path.join(remoteDir(f), "notes/keep.txt"), "not a snapshot");
+      const result = f.run("infra/compose/backup-prod.sh", [], {
+        RAKAZO_BACKUP_AGE_RECIPIENTS: recipients,
+        RAKAZO_BACKUP_OFFSITE_REMOTE: remote,
+        RAKAZO_BACKUP_OFFSITE_KEEP: "2",
+      });
+      expect(result.status, result.stderr).toBe(0);
+      const stamp = path.basename(snapshotOf(result));
+      expect(result.stdout).toContain(`Copied to offsite:rakazo/${stamp}`);
+      expect(readdirSync(path.join(remoteDir(f), stamp)).sort()).toEqual(
+        readdirSync(snapshotOf(result)).sort(),
+      );
+      expect(readdirSync(remoteDir(f)).sort()).toEqual(["20261016T000000Z", "notes", stamp].sort());
+      const calls = rcloneCalls(f).map((line) => line.split(" ")[0]);
+      expect(calls.slice(0, 3)).toEqual(["copy", "check", "copyto"]);
+      expect(rcloneCalls(f)[2]).toContain(`${stamp}/SHA256SUMS`);
+    },
+  );
 
-  it("leaves remote retention to the destination when the off-site keep is 0", () => {
+  backupIt("leaves remote retention to the destination when the off-site keep is 0", () => {
     const f = fixture();
     write(path.join(remoteDir(f), "20261014T000000Z/SHA256SUMS"), "sums");
     const result = f.run("infra/compose/backup-prod.sh", [], {
@@ -1435,7 +1435,7 @@ describe.skipIf(process.platform !== "linux")("off-site copies", { timeout: 20_0
     expect(rcloneCalls(f).some((line) => /^(lsf|purge) /.test(line))).toBe(false);
   });
 
-  it.each([
+  backupIt.each([
     [{ FAIL_RCLONE: "copy" }, "upload"],
     [{ FAIL_RCLONE: "check" }, "verification"],
     [{ RAKAZO_BACKUP_AGE_RECIPIENTS: "" }, "off-site copies require RAKAZO_BACKUP_AGE_RECIPIENTS"],

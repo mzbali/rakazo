@@ -1,5 +1,7 @@
-import type { PageDetail } from "@rakazo/contracts";
+import type { PageDetail, PageImages, PageState } from "@rakazo/contracts";
+import type { PageShown } from "@rakazo/core";
 import { isServerUnreachable, pageViewerDocument } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { rpc } from "../api/api";
 import { registerSessionDiskCache } from "../api/session";
 import { getActiveUiLocale } from "../i18n/i18n";
@@ -172,9 +174,38 @@ export function removePage(pageId: string) {
     .finally(() => pageReads.delete(pageId));
 }
 
+const PAGE_IMAGE_READS_MAX = 96;
+const pageImageReads = new Map<string, Promise<string | undefined>>();
+registerSessionDiskCache(() => pageImageReads.clear());
+
+function readPageImage(pageId: string, version: number, imageId: string) {
+  const cached = pageImageReads.get(imageId);
+  if (cached) return cached;
+  const read = bestEffort(
+    "read a page picture",
+    rpc("pageReviews/image", { pageId, version, imageId }).then((image) => image.src),
+  );
+  pageImageReads.set(imageId, read);
+  if (pageImageReads.size > PAGE_IMAGE_READS_MAX)
+    pageImageReads.delete(pageImageReads.keys().next().value!);
+  void read.then((src) => {
+    if (src === undefined && pageImageReads.get(imageId) === read) pageImageReads.delete(imageId);
+  });
+  return read;
+}
+
+async function readPageImages(pageId: string, version: number, images: PageImages) {
+  const read = await Promise.all(
+    Object.entries(images ?? {}).map(
+      async ([name, imageId]) => [name, await readPageImage(pageId, version, imageId)] as const,
+    ),
+  );
+  return Object.fromEntries(read.filter((entry): entry is [string, string] => Boolean(entry[1])));
+}
+
 export async function pageDocument(
   apiBase: string,
-  code: string,
+  page: PageShown & { pageId: string },
   theme: "light" | "dark",
   errorTitle: string,
   options: {
@@ -182,12 +213,18 @@ export async function pageDocument(
     /** A visual rather than a page, drawn in a chat card or opened whole, on `surface`. */
     inline?: "card" | "full";
     surface?: string;
+    ask?: boolean;
     review?: boolean;
     reviewAnchor?: string;
     reviewAnchorOccurrence?: number;
+    state?: PageState;
   } = {},
 ): Promise<string> {
-  return pageDocumentWith(await loadPageRuntime(apiBase), code, theme, errorTitle, options);
+  const [runtime, images] = await Promise.all([
+    loadPageRuntime(apiBase),
+    readPageImages(page.pageId, page.version, page.images),
+  ]);
+  return pageDocumentWith(runtime, page.code, theme, errorTitle, { ...options, images });
 }
 
 /** `pageDocument` with a runtime already loaded. */
@@ -196,7 +233,7 @@ export function pageDocumentWith(
   code: string,
   theme: "light" | "dark",
   errorTitle: string,
-  options: Parameters<typeof pageDocument>[4] = {},
+  options: Parameters<typeof pageDocument>[4] & { images?: Record<string, string> } = {},
 ): string {
   return pageViewerDocument({
     runtime,

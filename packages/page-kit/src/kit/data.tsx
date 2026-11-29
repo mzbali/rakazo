@@ -1,11 +1,14 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Fragment, isValidElement, useCallback, useContext, useId, useState } from "react";
+import { isPageIcon } from "../icon-names.js";
 import { Button, CopyButton } from "./controls.js";
 import { finite } from "./dataviz.js";
+import { Glyph } from "./icon.js";
 import { Inline } from "./inline.js";
 import { objectItems } from "./items.js";
 import { useWords } from "./labels.js";
 import { InGrid } from "./layout.js";
+import { usePageState } from "./page-state.js";
 
 export type Tone = "success" | "warning" | "danger" | "accent" | "info" | "neutral";
 
@@ -30,6 +33,7 @@ export type Metric = {
   better?: "up" | "down";
   /** A small trend line under the figure. */
   trend?: number[];
+  icon?: string;
 };
 
 function deltaDirection(delta: string | number): 1 | -1 | 0 {
@@ -116,7 +120,10 @@ export function Metrics({ metrics = [] }: { metrics?: Metric[] }) {
     >
       {shown.map((metric, index) => (
         <div className="rk-metric" key={index}>
-          <div className="rk-metric-label">{metric.label}</div>
+          <div className="rk-metric-label">
+            <Glyph name={metric.icon} />
+            {metric.label}
+          </div>
           <div
             className={cx(
               "rk-metric-value",
@@ -161,7 +168,7 @@ export function Status({ tone, children }: { tone?: Tone; children?: ReactNode }
 
 type StatusLabel = { label: ReactNode; tone?: Tone };
 
-type Property = { label: ReactNode; value: ReactNode };
+type Property = { label: ReactNode; value: ReactNode; icon?: string };
 
 export function Properties({ items = [] }: { items?: Property[] }) {
   const card = useContext(InGrid);
@@ -169,7 +176,10 @@ export function Properties({ items = [] }: { items?: Property[] }) {
     <dl className="rk-properties" data-card={card || undefined}>
       {objectItems(items).map((item, index) => (
         <div className="rk-property" key={index}>
-          <dt>{item.label}</dt>
+          <dt>
+            <Glyph name={item.icon} />
+            {item.label}
+          </dt>
           <dd>{item.value}</dd>
         </div>
       ))}
@@ -183,6 +193,7 @@ export type Row = {
   detail?: ReactNode;
   meta?: ReactNode;
   status?: StatusLabel;
+  icon?: string;
 };
 
 const present = (node: unknown) => node != null && node !== "" && node !== false;
@@ -191,7 +202,7 @@ const present = (node: unknown) => node != null && node !== "" && node !== false
 export function Rows({ rows = [] }: { rows?: Row[] }) {
   const shown = objectItems(rows);
   if (shown.length === 0) return null;
-  const leads = shown.some((row) => present(row.lead));
+  const leads = shown.some((row) => present(row.lead) || isPageIcon(row.icon));
   return (
     <ul className="rk-rows" data-leads={leads || undefined}>
       {shown.map((row, index) => {
@@ -201,7 +212,12 @@ export function Rows({ rows = [] }: { rows?: Row[] }) {
             : undefined;
         return (
           <li className="rk-row" key={index}>
-            {leads ? <span className="rk-row-lead">{row.lead}</span> : null}
+            {leads ? (
+              <span className="rk-row-lead">
+                <Glyph name={row.icon} />
+                {row.lead}
+              </span>
+            ) : null}
             <div className="rk-row-main">
               <div className="rk-row-title">
                 {row.title}
@@ -226,7 +242,7 @@ export function Rows({ rows = [] }: { rows?: Row[] }) {
   );
 }
 
-export type Step = { title: ReactNode; detail?: ReactNode };
+export type Step = { title: ReactNode; detail?: ReactNode; icon?: string };
 
 export function Steps({ steps = [] }: { steps?: Step[] }) {
   return (
@@ -237,7 +253,10 @@ export function Steps({ steps = [] }: { steps?: Step[] }) {
             {index + 1}
           </span>
           <div>
-            <div className="rk-step-title">{step.title}</div>
+            <div className="rk-step-title">
+              <Glyph name={step.icon} />
+              {step.title}
+            </div>
             {step.detail != null && step.detail !== "" ? (
               <div className="rk-step-detail">
                 <Inline>{step.detail}</Inline>
@@ -250,13 +269,28 @@ export function Steps({ steps = [] }: { steps?: Step[] }) {
   );
 }
 
-type ChecklistItem = { text: ReactNode; done?: boolean; meta?: ReactNode };
+type ChecklistItem = { text: ReactNode; done?: boolean; meta?: ReactNode; id?: string };
 type ChecklistSection = { title?: ReactNode; items?: ChecklistItem[] };
 
 function checkItems(list: unknown): ChecklistItem[] {
   return objectItems(list as ChecklistItem[] | undefined).filter(
     (item) => item && typeof item === "object" && !Array.isArray(item),
   );
+}
+
+function checklistKeys(items: ChecklistItem[]): string[] {
+  const seen = new Map<string, number>();
+  return items.map((item, index) => {
+    const base =
+      typeof item.id === "string" && item.id
+        ? item.id
+        : typeof item.text === "string" || typeof item.text === "number"
+          ? String(item.text)
+          : String(index);
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    return count === 0 ? base : `${base}#${count + 1}`;
+  });
 }
 
 function CheckRow({
@@ -299,6 +333,9 @@ function ChecklistLive({
   sectioned,
   collapsible,
   live,
+  tickable,
+  ticks,
+  setTicks,
   label,
   onChange,
 }: {
@@ -306,12 +343,16 @@ function ChecklistLive({
   sectioned: boolean;
   collapsible: boolean;
   live: boolean;
+  tickable: boolean;
+  ticks: Record<string, boolean>;
+  setTicks: (next: (current: Record<string, boolean>) => Record<string, boolean>) => void;
   label?: ReactNode;
   onChange?: (done: boolean[]) => void;
 }) {
   const words = useWords();
   const disclosureGroup = useId();
   const flat = groups.flatMap((group) => group.items);
+  const keys = checklistKeys(flat);
   const seed = flat.map((item) => item.done === true);
   const seedKey = seed.map((done) => (done ? "1" : "0")).join("");
   const [done, setDone] = useState(seed);
@@ -320,11 +361,38 @@ function ChecklistLive({
     setSeen(seedKey);
     setDone(seed);
   }
-  const current = seen === seedKey ? done : seed;
+  const current = tickable
+    ? flat.map((item, index) => {
+        const saved = ticks[keys[index]!];
+        return typeof saved === "boolean" ? saved : item.done === true;
+      })
+    : seen === seedKey
+      ? done
+      : seed;
+  const interactive = live || tickable;
   const tell = (next: boolean[]) => {
     setSeen(seedKey);
     setDone(next);
+    if (tickable) {
+      setTicks((saved) => {
+        const updated = { ...saved };
+        keys.forEach((key, index) => {
+          updated[key] = next[index] === true;
+        });
+        return updated;
+      });
+    }
     onChange?.(next);
+  };
+  const toggleAt = (at: number) => {
+    const next = current.map((value, i) => (i === at ? !value : value));
+    if (tickable) {
+      const key = keys[at]!;
+      setTicks((saved) => ({ ...saved, [key]: !current[at] }));
+      onChange?.(next);
+      return;
+    }
+    tell(next);
   };
   const count = current.filter(Boolean).length;
   const progress = words.t("completedOf", { done: count, total: flat.length });
@@ -341,7 +409,7 @@ function ChecklistLive({
         </span>
         <span>{progress}</span>
       </div>
-      {live && flat.length > 0 ? (
+      {interactive && flat.length > 0 ? (
         <progress className="rk-progress" aria-label={progress} value={count} max={flat.length} />
       ) : null}
       {groups.map((group, groupIndex) => {
@@ -361,6 +429,7 @@ function ChecklistLive({
             key={groupIndex}
             className="rk-checklist"
             data-live={live || undefined}
+            data-tickable={tickable || undefined}
             aria-label={name}
           >
             {group.items.map((item, index) => {
@@ -370,8 +439,8 @@ function ChecklistLive({
                   key={index}
                   item={item}
                   done={current[at] === true}
-                  live={live}
-                  onToggle={() => tell(current.map((value, i) => (i === at ? !value : value)))}
+                  live={interactive}
+                  onToggle={interactive ? () => toggleAt(at) : undefined}
                 />
               );
             })}
@@ -422,6 +491,7 @@ export function Checklist({
   interactive,
   collapsible,
   onChange,
+  saveAs,
 }: {
   items?: ChecklistItem[];
   sections?: ChecklistSection[];
@@ -429,20 +499,37 @@ export function Checklist({
   interactive?: boolean;
   collapsible?: boolean;
   onChange?: (done: boolean[]) => void;
+  saveAs?: string;
 }) {
+  const tickable = typeof saveAs === "string" && saveAs !== "";
+  const [ticks, setTicks] = usePageState<Record<string, boolean>>(tickable ? saveAs : "", {});
   const grouped = objectItems(sections).flatMap((section) =>
     section && typeof section === "object" && !Array.isArray(section)
       ? [{ title: section.title, items: checkItems(section.items) }]
       : [],
   );
   const live = interactive === true || typeof onChange === "function";
-  // Read-only flat lists keep the markup they have always had.
-  if (!live && grouped.length === 0) {
+  if (grouped.length === 0 && !live) {
+    const listed = checkItems(items);
+    const keys = checklistKeys(listed);
     return (
-      <ul className="rk-checklist">
-        {checkItems(items).map((item, index) => (
-          <CheckRow key={index} item={item} done={item.done === true} live={false} />
-        ))}
+      <ul className="rk-checklist" data-tickable={tickable || undefined}>
+        {listed.map((item, index) => {
+          const key = keys[index]!;
+          const done =
+            tickable && typeof ticks[key] === "boolean" ? ticks[key] : item.done === true;
+          return (
+            <CheckRow
+              key={index}
+              item={item}
+              done={done}
+              live={tickable}
+              onToggle={
+                tickable ? () => setTicks((current) => ({ ...current, [key]: !done })) : undefined
+              }
+            />
+          );
+        })}
       </ul>
     );
   }
@@ -452,6 +539,9 @@ export function Checklist({
       sectioned={grouped.length > 0}
       collapsible={collapsible === true}
       live={live}
+      tickable={tickable}
+      ticks={ticks}
+      setTicks={setTicks}
       label={label}
       onChange={typeof onChange === "function" ? onChange : undefined}
     />

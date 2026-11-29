@@ -21,6 +21,8 @@ export class FakeWebProvider implements WebProvider {
   pages: Record<string, string> = {};
   /** The main image a page names, for these exact URLs. */
   pageImages: Record<string, string> = {};
+  /** Picture bytes served for these exact URLs. */
+  images: Record<string, Uint8Array> = {};
   lastSearch?: WebSearchRequest;
   lastFetch?: WebFetchRequest;
   searchError?: Error;
@@ -51,16 +53,18 @@ export class FakeWebProvider implements WebProvider {
   async fetch(request: WebFetchRequest, _context: AdapterContext): Promise<WebFetchResult> {
     this.lastFetch = request;
     if (this.fetchError) throw this.fetchError;
+    const image = this.images[request.url];
+    if (image) return { url: request.url, title: "", text: "", truncated: false, image };
     const page = this.pages[request.url];
     const result = page === undefined ? this.fetchResult : { ...this.fetchResult, text: page };
-    const image = this.pageImages[request.url];
+    const pageImage = this.pageImages[request.url];
     const offset = clampOffset(request.offset);
     const rest = result.text.slice(offset);
     const maxChars = request.maxChars ?? rest.length;
     const window = pageWindow(rest, maxChars, offset);
     return {
       ...result,
-      ...(image ? { image } : {}),
+      ...(pageImage ? { pageImage } : {}),
       url: request.url || result.url,
       text: window.text,
       truncated: window.truncated || result.truncated,

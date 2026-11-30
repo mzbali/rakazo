@@ -17,6 +17,7 @@ import * as news from "./news.js";
 import * as pageState from "./page-state.js";
 import * as practice from "./practice.js";
 import * as products from "./products.js";
+import * as summary from "./summary.js";
 import * as text from "./text.js";
 import * as theme from "./theme.js";
 
@@ -37,6 +38,7 @@ const modules = {
   ...pageState,
   ...practice,
   ...products,
+  ...summary,
   ...text,
   ...theme,
 };

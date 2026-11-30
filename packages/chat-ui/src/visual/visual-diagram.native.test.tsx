@@ -68,7 +68,7 @@ describe("native diagram edge labels", () => {
       const halo = layers[0]!.props;
       const ink = layers.at(-1)!.props;
       expect(halo.fill).toBe("none");
-      expect(halo.stroke).toBe(palette.background);
+      expect(halo.stroke).toBe(palette.card);
       expect(halo.strokeWidth).toBe(5);
       expect(halo.accessible).toBe(false);
       expect([ink.x, ink.y, ink.fontSize]).toEqual([halo.x, halo.y, halo.fontSize]);
@@ -98,7 +98,7 @@ describe("native diagram edge labels", () => {
     if (!drawing) return;
     const texts = textElements(drawing);
     const label = texts.find((text) => text.props.children === "Travelling Salesman");
-    expect(label?.props.fontSize).toBe(17);
+    expect(label?.props.fontSize).toBe(14);
     const box = Number(String(drawing.props.viewBox).split(" ")[2]);
     expect((drawing.props.width as number) / box).toBeGreaterThan(0.8);
     const y = (name: string) => texts.find((text) => text.props.children === name)?.props.y;
@@ -153,9 +153,10 @@ describe("native figure card", () => {
     }[];
     expect(styles).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ padding: 16, borderRadius: 16, borderWidth: 1 }),
+        expect.objectContaining({ padding: 18, borderRadius: 20, borderWidth: 1 }),
         expect.objectContaining({
-          borderColor: mixHex(palette.foreground, palette.background, 15),
+          backgroundColor: palette.card,
+          borderColor: mixHex(palette.foreground, palette.background, 9),
         }),
       ]),
     );

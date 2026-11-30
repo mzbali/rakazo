@@ -4,8 +4,8 @@ export const DATAVIZ_CSS = `
 :root{--rk-axis:color-mix(in srgb,var(--foreground) 58%,transparent);--rk-hover:color-mix(in srgb,var(--foreground) 4%,transparent);--rk-hover-strong:color-mix(in srgb,var(--foreground) 12%,transparent);--rk-line-strong:color-mix(in srgb,var(--foreground) 30%,transparent);--rk-hairline-soft:color-mix(in srgb,var(--foreground) 6%,transparent);--rk-fill-strong:${pageKitPalette.dark.fillStrong};--rk-surface:color-mix(in srgb,var(--foreground) 7%,var(--background))}
 [data-theme="light"]{--rk-fill-strong:${pageKitPalette.light.fillStrong};--rk-surface:var(--background)}
 .rk-chart{position:relative}
-.rk-frame{padding:1rem;border:1px solid var(--rk-line);border-radius:16px;background:transparent}
-:is(.rk-section[data-card],.rk-grid>*,.rk-frame,.rk-figure-card) .rk-frame{padding:0;border:0;border-radius:0}
+.rk-frame{padding:1.125rem 1.25rem;border:1px solid var(--rk-card-border);border-radius:20px;background:var(--rk-card-bg)}
+:is(.rk-section[data-card],.rk-grid>*,.rk-frame,.rk-figure-card,.rk-summary-card) .rk-frame{padding:0;border:0;border-radius:0;background:transparent}
 .rk-axis-arrow{display:inline-block;width:.7rem;height:.7rem;margin-inline-start:.25rem;vertical-align:-.05rem;fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round}
 .rk-bar[data-negative] .rk-bar-fill{background:var(--rk-negative)}
 .rk-bar[data-negative] .rk-bar-value{color:var(--rk-danger)}
@@ -35,10 +35,10 @@ export const DATAVIZ_CSS = `
 .rk-chart[data-wide] .rk-tick.rk-column-label{fill:var(--foreground);font-size:15px}
 .rk-chart[data-wide] [data-emphasis] .rk-column-value{font-weight:700}
 .rk-reference-line{stroke:var(--rk-secondary);stroke-dasharray:3 3;shape-rendering:crispEdges}
-.rk-reference-label{fill:var(--rk-secondary);font-size:12px;font-weight:500;paint-order:stroke;stroke:var(--background);stroke-width:4px;stroke-linejoin:round}
+.rk-reference-label{fill:var(--rk-secondary);font-size:12px;font-weight:500;paint-order:stroke;stroke:var(--rk-canvas);stroke-width:4px;stroke-linejoin:round}
 .rk-trend{stroke:var(--rk-tertiary);stroke-width:1.5;stroke-dasharray:4 3}
-.rk-dot{stroke:var(--background);stroke-width:1}
-.rk-outlier{fill:var(--rk-secondary);font-size:11.5px;paint-order:stroke;stroke:var(--background);stroke-width:3px;stroke-linejoin:round}
+.rk-dot{stroke:var(--rk-canvas);stroke-width:1}
+.rk-outlier{fill:var(--rk-secondary);font-size:11.5px;paint-order:stroke;stroke:var(--rk-canvas);stroke-width:3px;stroke-linejoin:round}
 .rk-stacked{display:grid;grid-template-columns:fit-content(min(12rem,40%)) minmax(0,1fr);gap:.75rem .75rem;align-items:center;font-size:.8125rem;line-height:1.125rem;letter-spacing:.015em}
 .rk-stacked-row{display:contents}
 .rk-stacked-label{min-width:3rem;text-align:right;color:var(--rk-secondary);overflow-wrap:anywhere}
@@ -71,9 +71,9 @@ export const DATAVIZ_CSS = `
 [data-theme="light"] .rk-venn-set{fill-opacity:.16}
 .rk-venn[data-layout="nested"] .rk-venn-set{fill-opacity:1;stroke-width:1.5}
 .rk-venn-name{fill:var(--foreground);font-size:12px;font-weight:500}
-.rk-venn[data-layout="nested"] .rk-venn-name{font-size:20px;font-weight:650}
+.rk-venn[data-layout="nested"] .rk-venn-name{font-size:16px;font-weight:600}
 .rk-venn-count{fill:var(--rk-secondary);font-size:12px;font-variant-numeric:tabular-nums}
-.rk-venn[data-layout="nested"] .rk-venn-count{font-size:14px}
+.rk-venn[data-layout="nested"] .rk-venn-count{font-size:12.5px}
 .rk-venn-overlap{fill:var(--foreground);font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
 .rk-matrix{display:flex;gap:.5rem;min-width:0}
 .rk-chart svg[tabindex]{touch-action:pan-y}
@@ -87,9 +87,9 @@ export const DATAVIZ_CSS = `
 .rk-matrix-quadrant[data-corner="3"]{left:calc(50% + .75rem);bottom:.5rem}
 .rk-matrix-point{position:absolute;display:flex;align-items:center;gap:5px;transform:translate(-5px,-50%);max-width:45%;font-size:.75rem;line-height:1rem;white-space:nowrap}
 .rk-matrix-point[data-flip]{flex-direction:row-reverse;transform:translate(calc(-100% + 5px),-50%)}
-.rk-matrix-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--rk-c1);box-shadow:0 0 0 2px var(--background)}
+.rk-matrix-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--rk-c1);box-shadow:0 0 0 2px var(--rk-canvas)}
 .rk-matrix-point{z-index:1}
-.rk-matrix-label{overflow:hidden;text-overflow:ellipsis;padding:0 .25rem;border-radius:4px;background:color-mix(in srgb,var(--background) 85%,transparent)}
+.rk-matrix-label{overflow:hidden;text-overflow:ellipsis;padding:0 .25rem;border-radius:4px;background:color-mix(in srgb,var(--rk-canvas) 85%,transparent)}
 .rk-matrix-x{display:flex;justify-content:space-between;gap:.75rem;font-size:.75rem;line-height:1rem;color:var(--rk-axis)}
 .rk-stamp{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.25rem .5rem;font-size:.75rem;line-height:1rem;letter-spacing:.01em;color:var(--rk-axis);font-variant-numeric:tabular-nums}
 .rk-stamp-pill{padding:.0625rem .5rem;border-radius:999px;background:var(--rk-fill-strong);color:var(--rk-secondary)}
@@ -110,14 +110,14 @@ export const DATAVIZ_CSS = `
 @media (max-width:720px){
 .rk-matrix-plot{height:14rem}
 }
-.rk-rings{display:block;width:min(100%,27rem);margin-inline:auto}
+.rk-rings{display:block;width:min(100%,20rem);margin-inline:auto}
 .rk-rings text{fill:var(--foreground);font-size:13px;text-anchor:middle}
 .rk-rings .rk-rings-label{fill:var(--rk-secondary);font-size:12px}
-.rk-rings .rk-rings-location{font-weight:600;paint-order:stroke;stroke:var(--background);stroke-width:3px;stroke-linejoin:round}
+.rk-rings .rk-rings-location{font-weight:600;paint-order:stroke;stroke:var(--rk-canvas);stroke-width:3px;stroke-linejoin:round}
 .rk-rings-band{fill:var(--rk-fill);stroke:var(--rk-line)}
 .rk-rings-center{fill:var(--foreground)}
 .rk-rings-guide{stroke:var(--rk-secondary);stroke-dasharray:3 4}
-.rk-rings-pin{stroke:var(--background);stroke-width:1.5}
+.rk-rings-pin{stroke:var(--rk-canvas);stroke-width:1.5}
 @media print{
 :root,[data-theme]{--rk-fill-strong:${pageKitPalette.light.fillStrong};--rk-surface:${pageKitPalette.shared.paper}}
 .rk-tip,.rk-table-filter,.rk-table-more button{display:none}

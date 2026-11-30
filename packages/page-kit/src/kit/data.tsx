@@ -105,9 +105,8 @@ export function Metrics({ metrics = [] }: { metrics?: Metric[] }) {
   if (shown.length === 0) return null;
   const columns = Math.min(4, shown.length);
   const widest = Math.max(...shown.map((metric) => textOf(metric.value).length));
-  // 2.5rem figure at ~0.62em a character, plus the tile's horizontal padding.
-  // The grid drops a column before that figure would have to wrap.
-  const minRem = Math.min(20, Math.max(7, (widest * 155 + 220) / 100));
+  // 1.25rem–1.5rem figures stay side by side in two columns on a phone without squeezing into one stack.
+  const minRem = Math.min(8.5, Math.max(6.5, (widest * 58 + 80) / 100));
   return (
     <div
       className="rk-metrics"

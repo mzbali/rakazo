@@ -24,20 +24,20 @@ export type DiagramEdge = {
   tone?: DiagramTone;
 };
 
-// A 17px label and a 14px detail. The estimates match those sizes so a line fills its box.
-const LABEL_CHAR = 8.6;
-const DETAIL_CHAR = 7.2;
-const PAD_X = 14;
+// A 14px label and a 12px detail. The estimates match those sizes so a line fills its box.
+const LABEL_CHAR = 7.3;
+const DETAIL_CHAR = 6.3;
+const PAD_X = 12;
 export const PAD_Y = visualLanguage.nodePadY;
 export const LABEL_LINE = visualLanguage.labelLine;
 export const DETAIL_LINE = visualLanguage.detailLine;
-const MIN_WIDTH = 96;
-const MAX_WIDTH = 210;
+const MIN_WIDTH = 88;
+const MAX_WIDTH = 188;
 const NODE_GAP = visualLanguage.nodeGap;
 export const LOOP_ROOM = 36;
 /** Room an icon takes at the start of a node, and its size. */
-export const ICON_ROOM = 24;
-export const ICON_SIZE = 16;
+export const ICON_ROOM = 22;
+export const ICON_SIZE = 15;
 /** Node accents for `series` 0 to 4, in chart colour order. */
 export const SERIES_COLORS = [
   "--rk-c1",

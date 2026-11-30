@@ -276,7 +276,7 @@ describe("page kit", () => {
     );
     expect(markup).toContain('<div class="rk-metric-detail">flat</div>');
     expect(markup).toContain("--rk-columns:4");
-    expect(markup).toContain("--rk-metric-min:8.4rem");
+    expect(markup).toContain("--rk-metric-min:6.5rem");
     expect(
       html(
         <Metrics
@@ -287,15 +287,18 @@ describe("page kit", () => {
         />,
       ),
     ).toContain("--rk-columns:2");
-    // A currency figure is wide enough that a phone row must be allowed to drop to one column.
+    // A range or currency figure stays in a calm two-column grid on a phone instead of stacking into one column.
     expect(html(<Metrics metrics={[{ value: "£200,249", label: "Total interest" }]} />)).toContain(
-      "--rk-metric-min:14.6rem",
+      "--rk-metric-min:6.5rem",
+    );
+    expect(html(<Metrics metrics={[{ value: "06:00–10:00", label: "Heavy rain" }]} />)).toContain(
+      "--rk-metric-min:7.18rem",
     );
     expect(PAGE_STYLES).toContain(
-      ".rk-metric-value{margin-top:.4rem;font-size:clamp(1.05rem,14cqi,2.5rem);line-height:1.1;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+      ".rk-metric-value{margin-top:.1875rem;font-size:clamp(1.0625rem,11cqi,1.5rem);line-height:1.2;font-weight:600;letter-spacing:-.015em;font-variant-numeric:tabular-nums;overflow-wrap:break-word}",
     );
     expect(PAGE_STYLES).toContain(
-      ".rk-metrics{gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(max(min(100%,var(--rk-metric-min,7rem)),calc((100% - .75rem) / min(var(--rk-columns),2))),1fr))}",
+      ".rk-metrics{gap:.85rem 1.125rem;grid-template-columns:repeat(auto-fit,minmax(max(min(100%,var(--rk-metric-min,6.5rem)),calc((100% - 1.125rem) / min(var(--rk-columns),2))),1fr))}",
     );
   });
 
@@ -557,20 +560,20 @@ describe("page kit", () => {
       true,
       false,
     ).nodes;
-    expect(node!.labelLines.every((line) => [...line].length <= 10)).toBe(true);
-    expect(node!.detailLines.every((line) => [...line].length <= 12)).toBe(true);
-    // Ten full-width CJK glyphs at 8.6px, plus the 28px of horizontal padding.
-    expect(node!.width).toBe(201);
-    expect(node!.height).toBe(32 + 3 * 24 + 3 * 20);
+    expect(node!.labelLines.every((line) => [...line].length <= 11)).toBe(true);
+    expect(node!.detailLines.every((line) => [...line].length <= 13)).toBe(true);
+    // Eleven full-width CJK glyphs at 7.3px, plus the 24px of horizontal padding (capped at 188).
+    expect(node!.width).toBe(188);
+    expect(node!.height).toBe(22 + 3 * 20 + 3 * 17);
     const [short] = layoutDiagram([{ id: "short", label: "日本語の処理" }], [], false, false).nodes;
-    expect(short!.width).toBe(132);
+    expect(short!.width).toBe(112);
     const [english] = layoutDiagram(
       [{ id: "en", label: "Review changes" }],
       [],
       false,
       false,
     ).nodes;
-    expect(english!.width).toBe(149);
+    expect(english!.width).toBe(127);
     expect(english!.labelLines).toEqual(["Review changes"]);
   });
 
@@ -592,7 +595,7 @@ describe("page kit", () => {
     const sat = fitted.nodes.find((node) => node.id === "sat")!;
     const tsp = fitted.nodes.find((node) => node.id === "tsp")!;
     expect(sat.x).toBeGreaterThan(tsp.x + tsp.width - 1);
-    expect(tsp.width).toBeGreaterThanOrEqual(160);
+    expect(tsp.width).toBeGreaterThanOrEqual(150);
     expect(drawEdges(fitted.edges, true).filter((edge) => edge.arrow)).toHaveLength(1);
     const chain = ["a", "b", "c", "d", "e", "f"].map((id) => ({ id, label: `Step ${id}` }));
     const chainEdges = chain
@@ -604,7 +607,7 @@ describe("page kit", () => {
     );
     expect(markup).toContain("rk-diagram-focus");
     expect(markup).toContain('class="rk-diagram-label"');
-    expect(PAGE_STYLES).toContain(".rk-diagram-label{fill:var(--foreground);font-size:17px");
+    expect(PAGE_STYLES).toContain(".rk-diagram-label{fill:var(--foreground);font-size:14px");
   });
 
   it("reflows a row diagram too wide for its column instead of scaling its text", () => {
@@ -656,7 +659,7 @@ describe("page kit", () => {
         edges={[{ from: "a", to: "b" }]}
       />,
     );
-    expect(Number(/viewBox="[^"]* (\d+) \d+"/.exec(small)?.[1])).toBeGreaterThan(250);
+    expect(Number(/viewBox="[^"]* (\d+) \d+"/.exec(small)?.[1])).toBeGreaterThan(200);
     // A chat card may shrink a chart to the column. It must not do that to a diagram: the words
     // would shrink with the viewBox. A cycle is laid out at the column, so its viewBox is that wide.
     expect(PAGE_STYLES).toContain(

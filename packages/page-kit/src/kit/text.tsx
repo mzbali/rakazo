@@ -684,7 +684,7 @@ export const TEXT_KIT_CSS = `
 .rk-li-tone[data-marker="pro"]{color:var(--rk-success);background:color-mix(in srgb,var(--rk-success) 17%,transparent)}
 .rk-li-tone[data-marker="con"]{color:var(--rk-danger);background:color-mix(in srgb,var(--rk-danger) 17%,transparent)}
 .rk-proscons{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:1rem;align-items:start}
-.rk-proscons-card{padding:.75rem 1rem 1rem;border:1px solid var(--rk-line);border-radius:12px}
+.rk-proscons-card{padding:.875rem 1.125rem 1rem;border:1px solid var(--rk-card-border);border-radius:16px;background:var(--rk-card-bg)}
 .rk-proscons-heading{margin:0 0 .5rem;font-size:1rem;line-height:1.5;font-weight:600}
 .rk-quote{position:relative;display:flex;flex-direction:column;gap:.25rem;margin:0;padding-left:18px}
 .rk-quote::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;border-radius:2px;background:color-mix(in srgb,var(--foreground) 22%,transparent)}

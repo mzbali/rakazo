@@ -154,6 +154,23 @@ test.describe("on a phone", () => {
     await captureScreenshot(page, testInfo, "visual-news-phone");
   });
 
+  test("draws a weather summary card as a 2-column grid with an hourly strip on a phone", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/e2e/fixtures/gallery.html?embed&scenario=visual-weather&theme=dark");
+    const visual = visualFrame(page.getByTestId("visual-card").first(), "Porto Vale weather");
+    await expect(visual.locator(".rk-summary-card")).toBeVisible();
+    const metrics = visual.locator(".rk-summary-card .rk-summary-metric");
+    await expect(metrics).toHaveCount(4);
+    const first = (await metrics.nth(0).boundingBox())!;
+    const second = (await metrics.nth(1).boundingBox())!;
+    expect(Math.abs(first.y - second.y)).toBeLessThan(8);
+    expect(second.x).toBeGreaterThan(first.x + first.width / 2);
+    await expect(visual.locator(".rk-summary-slot")).toHaveCount(6);
+    await captureScreenshot(page, testInfo, "visual-weather-phone");
+  });
+
   test("fits a three-column comparison inside the phone card without scrolling", async ({
     page,
   }) => {

@@ -7,6 +7,7 @@ export const PAGE_KIT_COMPONENTS = [
   "Text",
   "Callout",
   "Metrics",
+  "SummaryCard",
   "Result",
   "Properties",
   "Status",

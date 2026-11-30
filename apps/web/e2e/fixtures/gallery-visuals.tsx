@@ -91,6 +91,69 @@ export const VISUAL_PHOTO_PLUS = {
 
 export const VISUAL_SCENARIOS: VisualScenario[] = [
   {
+    id: "visual-weather",
+    label: "Weather summary card",
+    messages: [
+      row("user", [
+        {
+          kind: "text",
+          text: "What is the weather at Porto Vale Airport tomorrow morning, and will it affect my flight?",
+        },
+      ]),
+      row("bot", [
+        {
+          kind: "text",
+          text: "## Porto Vale weather, Tuesday 4 May",
+        },
+        {
+          kind: "visual",
+          title: "Porto Vale weather",
+          text: "11-12°C, rain occasionally heavy, gusts 25-28 mph, no weather warnings.",
+          code: `exports.default = () => React.createElement(Fragment, null,
+          React.createElement(SummaryCard, {
+            subtitle: "Porto Vale Airport · Departure morning",
+            hero: { icon: "cloud-rain", value: "11-12°C", detail: "Rain, occasionally heavy" },
+            metrics: [
+              { label: "Wind speed", value: "11-13 mph" },
+              { label: "Wind gusts", value: "25-28 mph" },
+              { label: "Chance of rain", value: "70-90%" },
+              { label: "Weather warnings", value: "None currently", tone: "success" }
+            ],
+            strip: [
+              { label: "7 am", icon: "cloud-rain", value: "13°" },
+              { label: "8 am", icon: "cloud-rain", value: "12°" },
+              { label: "9 am", icon: "cloud-rain", value: "12°" },
+              { label: "10 am", icon: "cloud-rain", value: "12°" },
+              { label: "11 am", icon: "cloud-rain", value: "11°" },
+              { label: "12 pm", icon: "cloud-rain", value: "10°" }
+            ],
+            source: "Source: Weather Office, checked 3 May at 9:30 pm.",
+            sources: [{ name: "Weather Office", href: "https://weather.example/porto-vale" }, "Forecast Wire"]
+          })
+        );`,
+        },
+        {
+          kind: "text",
+          text: "## Will it affect your flight?",
+        },
+        {
+          kind: "visual",
+          title: "Flight risk",
+          text: "Heavy rain is low-moderate risk; strong winds, reduced visibility and snow are low or very low.",
+          code: `exports.default = () => React.createElement(Table, {
+            columns: ["Weather factor", "Risk assessment"],
+            rows: [
+              ["Heavy rain", { text: "Low-moderate", tone: "warning" }],
+              ["Strong winds", { text: "Low", tone: "success" }],
+              ["Reduced visibility", { text: "Low", tone: "success" }],
+              ["Snow or ice", { text: "Very low", tone: "success" }]
+            ]
+          });`,
+        },
+      ]),
+    ],
+  },
+  {
     id: "visual-photos",
     label: "Product photos",
     messages: [

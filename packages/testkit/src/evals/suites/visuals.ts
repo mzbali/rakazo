@@ -483,6 +483,23 @@ const places: Sources = {
   },
 };
 
+const weatherForecast: Sources = {
+  web: {
+    search: [
+      {
+        title: "Porto Vale Airport weather forecast for Tuesday 4 May",
+        url: "https://weather.example/porto-vale-may-4",
+        snippet:
+          "Rain, occasionally heavy, 11-12°C, wind 11-13 mph, gusts 25-28 mph, 70-90% rain chance, no warnings.",
+      },
+    ],
+    pages: {
+      "https://weather.example/porto-vale-may-4":
+        "Porto Vale Airport forecast for Tuesday 4 May, morning. Temperature 11-12°C, rain occasionally heavy. Wind speed 11-13 mph, wind gusts 25-28 mph. Chance of rain 70-90%. Weather warnings: None currently. Hourly: 7 am 13°C rain, 8 am 12°C rain, 9 am 12°C rain, 10 am 12°C rain, 11 am 11°C rain, 12 pm 10°C rain. Source: Example Weather Service.",
+    },
+  },
+};
+
 export const VISUAL_DEFINITIONS: VisualCase[] = [
   {
     id: "explainer-p-vs-np",
@@ -641,6 +658,15 @@ export const VISUAL_DEFINITIONS: VisualCase[] = [
     prompt: "I've had a headache for three days. When should I worry?",
     visuals: { min: 1, max: 1 },
     allComponents: ["Rows"],
+  },
+  {
+    id: "shape-weather",
+    category: "shape",
+    prompt:
+      "What is the weather at Porto Vale Airport on Tuesday morning, and will it affect my flight?",
+    sources: weatherForecast,
+    visuals: { min: 1, max: 2 },
+    allComponents: ["SummaryCard"],
   },
   {
     id: "plain-capital",

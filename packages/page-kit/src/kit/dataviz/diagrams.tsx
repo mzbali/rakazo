@@ -27,9 +27,11 @@ function toneColor(tone: unknown): string | undefined {
     : undefined;
 }
 
-const NESTED_NAME = 20;
-const NESTED_NOTE = 14;
+const NESTED_NAME = 16;
+const NESTED_NOTE = 12.5;
 const NESTED_MIN = 11;
+/** Cap the outer circle so desktop chat columns do not blow a 2-set Venn up to 670px tall. */
+const NESTED_MAX_RADIUS = 148;
 /** Weight 650 is wider than the chart measure, which assumes regular type. */
 const NESTED_BOLD = 1.15;
 /** Space between a nested label and the stroke, so a name does not sit on the ring. */
@@ -148,7 +150,7 @@ function nestedCircles(
   count: (set: VennSet) => number | undefined,
   words: Words,
 ) {
-  const outer = Math.max(48, (width - 16) / 2);
+  const outer = Math.min(NESTED_MAX_RADIUS, Math.max(48, (width - 16) / 2));
   const placed = nestedLayout(shown, outer, count);
   const cx = width / 2;
   const height = Math.round(outer * 2 + 20);
@@ -172,13 +174,13 @@ function nestedCircles(
         const innermost = i === placed.length - 1;
         const emphasised = Boolean(innermost && tone);
         const stroke = emphasised
-          ? `color-mix(in srgb, ${tone} 62%, var(--background))`
+          ? `color-mix(in srgb, ${tone} 62%, var(--rk-canvas))`
           : tone
-            ? `color-mix(in srgb, ${tone} 40%, var(--background))`
+            ? `color-mix(in srgb, ${tone} 40%, var(--rk-canvas))`
             : "color-mix(in srgb, var(--foreground) 28%, transparent)";
         const fill = emphasised
-          ? `color-mix(in srgb, ${tone} 10%, var(--background))`
-          : "color-mix(in srgb, var(--foreground) 4%, var(--background))";
+          ? `color-mix(in srgb, ${tone} 10%, var(--rk-canvas))`
+          : "color-mix(in srgb, var(--foreground) 4%, var(--rk-canvas))";
         return (
           <circle
             key={i}

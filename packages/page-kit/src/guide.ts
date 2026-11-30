@@ -65,6 +65,7 @@ Names: ${ICON_LIST}.
 
 ### Data
 - Metrics {metrics: [{value, label, detail?, tone?, delta?, better?, trend?, icon?}]}: headline numbers, up to four a row; tone colours the detail. delta ("+12%" or -3) adds an up or down mark, green when it moves the good way (better: "up" default, or "down" for churn and cost); trend (numbers) adds a small line under the figure.
+- SummaryCard {subtitle?, title?, hero?: {icon?, value, detail?, tone?}, metrics?: [{label, value, detail?, tone?, icon?}], strip?: [{label, icon?, value, note?, tone?}], source?, sources?: [{name, href?}]}: a single calm glance card for weather, travel, finance, sports or status briefs. Place it directly (no Section card wrapper needed); children render below a hairline.
 - Result {label?, value, unit?, note?, tone?, groups?: [{label, value}] | [[{label, value}]], copy?: {label, text}, inset?}: the answer. The value is large, the unit sits beside it, and the default inset is one shade off the card. tone colours the value. groups are label-over-value rows. copy is a full-width copy button. Set inset={false} when the value sits on the card itself.
 - Properties {items: [{label, value, icon?}]}: label and value pairs; value may be a Status.
 - Status {tone?}: a short status word in a tinted pill, e.g. <Status tone="success">Shipped</Status>; tone "neutral" or none is grey.
@@ -180,7 +181,7 @@ A visual is a small piece of page-kit JSX drawn in the chat. Place the embed sho
 
 - Call show_visual {title, summary, source, images?}. summary is one or two plain sentences with the point and the key figures: the user reads it where the visual cannot be drawn, and you see it later.
 - It draws at message width, up to about 2400 pixels tall, and a visual that fits works in place, controls included. Keep it to one idea. A phone is about 340 pixels across, so a Diagram of more than two steps reads better vertical. Never tell the reader to open it full size.
-- Skip the Page wrapper. A Section heading names it, and caption is the one line inside the card, under the picture. Size custom SVG with a viewBox and width "100%", and take colours from useTheme(). Never use vh: the frame grows to fit.
+- Skip the Page wrapper. A Section heading names it, and caption is the one line inside the card, under the picture. Size custom SVG with a viewBox and style={{width: "100%", maxWidth: <viewBoxWidth>, height: "auto"}} so it never upscales on desktop and shrinks on phones, and take colours from useTheme(). Never use vh: the frame grows to fit.
 - The compiled visual must stay under 32 KB. Put larger work in a page.
 
 ## Patterns
@@ -199,6 +200,7 @@ Plain labels ("Number of elements", "Polynomial"). No "drag me", and no instruct
 - A small tool: a Slider, a stepper (Button "−", the value, Button "+") or tip buttons recalculates from the figures you found.
 - Learning or revision: Quiz or Flashcards.
 - News or current events: lead with the as-of date in prose, then one Section holding NewsRows (a story per row, each with its fetched page image and sources), Upcoming for what is next, then the concern and bottom line in prose. No Callout, hex colours or styled divs.
+- Weather, travel, sports, finance or a status brief: one SummaryCard (subtitle, hero icon and headline, 2-column metrics, optional hourly or daily strip, source and sources chips), followed by a compact risk or detail Table or short prose when answering impact.
 - Plain text when a visual adds nothing. A one-line question gets one line.
 
 ${PAGE_KIT_GUIDE.replace(/^# Pages\n/, "")}`;

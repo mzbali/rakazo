@@ -33,7 +33,7 @@ describe("built-in skills", () => {
       },
       {
         name: "Visual answers",
-        description: "Read first when an answer lists, compares, plans or ranks things",
+        description: "Read first for weather, lists, comparisons, plans, rankings or briefs",
       },
       {
         name: "Rakazo",
@@ -48,6 +48,7 @@ describe("built-in skills", () => {
     expect(used.length).toBeGreaterThan(10);
     for (const name of used) expect(VISUAL_GUIDE, name).toContain(`${name} {`);
     expect(used).toContain("Compare");
+    expect(used).toContain("SummaryCard");
     expect(body).toContain('"Best for"');
     expect(body).toContain("A needless visual is a failure too");
     expect(body).toContain("Plain text, no visual: a single fact");

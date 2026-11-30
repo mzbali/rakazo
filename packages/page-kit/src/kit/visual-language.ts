@@ -4,19 +4,19 @@
  */
 
 export const visualLanguage = {
-  cardRadius: 16,
-  metricRadius: 16,
-  cardPadding: 16,
-  nodeRadius: 12,
-  nodeGap: 18,
-  nodePadY: 16,
-  labelLine: 24,
-  detailLine: 20,
-  labelSize: 17,
-  detailSize: 14,
+  cardRadius: 20,
+  metricRadius: 20,
+  cardPadding: 18,
+  nodeRadius: 10,
+  nodeGap: 14,
+  nodePadY: 11,
+  labelLine: 20,
+  detailLine: 17,
+  labelSize: 14,
+  detailSize: 12,
   /** Gap between layers when the diagram runs sideways and edges have no labels. */
-  layerGapHorizontal: 28,
-  layerGapVertical: 36,
+  layerGapHorizontal: 26,
+  layerGapVertical: 28,
   edgeWidth: 1.5,
   focusStroke: 2,
   /** Success mixed over the page, so the fill stays a dark tint. */
@@ -26,8 +26,8 @@ export const visualLanguage = {
   arrowSize: 7,
   /** How far a shared arrowhead sits from the node it enters. */
   arrowStem: 18,
-  vennName: 20,
-  vennNote: 14,
+  vennName: 16,
+  vennNote: 12.5,
 } as const;
 
 /**

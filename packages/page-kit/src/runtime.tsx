@@ -142,10 +142,47 @@ function reportHeight(host: HTMLElement) {
   schedule();
 }
 
+const KIT_SVG_ANCESTOR =
+  ".rk-chart,.rk-diagram,.rk-pie,.rk-rings,.rk-icon,.rk-stars,.rk-check,.rk-callout,.rk-spark,.rk-matrix,.rk-legend-list,.rk-equation,.rk-stage-path,.rk-timeline,.rk-section-toggle,.rk-watch,.rk-linkcard,.rk-summary-card";
+
+/**
+ * Custom SVGs written with `viewBox="0 0 340 220" width="100%"` stretch to 2x on wide desktop
+ * chat columns, making diagrams look giant. Cap them at their viewBox's 1:1 coordinate width so
+ * they shrink on phones and stay crisp on desktop.
+ */
+function capInlineSvgs(host: HTMLElement) {
+  if (!document.documentElement.hasAttribute("data-inline")) return;
+  for (const svg of host.querySelectorAll("svg[viewBox]")) {
+    if (!(svg instanceof SVGElement) || svg.dataset.rkSvgCapped) continue;
+    if (svg.closest(KIT_SVG_ANCESTOR)) continue;
+    if (svg.style.maxWidth) {
+      svg.dataset.rkSvgCapped = "1";
+      continue;
+    }
+    const parts = svg
+      .getAttribute("viewBox")
+      ?.trim()
+      .split(/[\s,]+/);
+    const vbWidth = Number(parts?.[2]);
+    if (!(vbWidth > 0)) continue;
+    svg.dataset.rkSvgCapped = "1";
+    svg.style.maxWidth = `${Math.ceil(vbWidth)}px`;
+    if (!svg.style.height && (svg.getAttribute("width") === "100%" || svg.style.width === "100%")) {
+      svg.style.height = "auto";
+    }
+    if (!svg.style.display) svg.style.display = "block";
+    if (!svg.style.marginInline) svg.style.marginInline = "auto";
+  }
+}
+
 /** Starts measuring only after its children have been committed. */
 function Measured({ host, children }: { host: HTMLElement; children: ReactNode }) {
   useLayoutEffect(() => {
+    capInlineSvgs(host);
+    const observer = new MutationObserver(() => capInlineSvgs(host));
+    observer.observe(host, { childList: true, subtree: true });
     reportHeight(host);
+    return () => observer.disconnect();
   }, [host]);
   return children;
 }

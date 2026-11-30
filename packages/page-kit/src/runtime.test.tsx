@@ -237,3 +237,41 @@ it("reports repeated headings separately and finds a pending anchor after a reve
     "*",
   );
 });
+
+it("caps custom inline SVGs at their viewBox width so wide desktop chats do not upscale them", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  await import("./runtime.js");
+  runInlineScripts();
+  document.documentElement.setAttribute("data-inline", "card");
+  document.body.replaceChildren();
+  try {
+    await act(async () => {
+      window.RakazoPage!.mount({
+        code: pageViewerCode(`
+          export default function CustomDiagram() {
+            return (
+              <Section heading="Flow">
+                <svg id="custom" viewBox="0 0 340 220" width="100%">
+                  <rect width="340" height="220" />
+                </svg>
+                <svg id="explicit" viewBox="0 0 340 220" width="100%" style={{ maxWidth: 420 }}>
+                  <rect width="340" height="220" />
+                </svg>
+              </Section>
+            );
+          }
+        `),
+        theme: "dark",
+        errorTitle: "Page error",
+      });
+      await flush();
+    });
+    const custom = document.querySelector<SVGSVGElement>("#custom")!;
+    const explicit = document.querySelector<SVGSVGElement>("#explicit")!;
+    expect(custom.style.maxWidth).toBe("340px");
+    expect(custom.style.height).toBe("auto");
+    expect(explicit.style.maxWidth).toBe("420px");
+  } finally {
+    document.documentElement.removeAttribute("data-inline");
+  }
+});

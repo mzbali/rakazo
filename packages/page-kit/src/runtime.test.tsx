@@ -238,7 +238,7 @@ it("reports repeated headings separately and finds a pending anchor after a reve
   );
 });
 
-it("caps custom inline SVGs at their viewBox width so wide desktop chats do not upscale them", async () => {
+it("caps custom fluid SVGs at their viewBox width without touching kit SVGs or pixel-sized SVGs", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   await import("./runtime.js");
   runInlineScripts();
@@ -249,14 +249,29 @@ it("caps custom inline SVGs at their viewBox width so wide desktop chats do not 
       window.RakazoPage!.mount({
         code: pageViewerCode(`
           export default function CustomDiagram() {
+            const [wide, setWide] = useState(false);
             return (
               <Section heading="Flow">
-                <svg id="custom" viewBox="0 0 340 220" width="100%">
+                <Metrics metrics={[{ label: "Speed", value: "24 ms", delta: "+3 ms", better: "down" }]} />
+                <BulletList items={["Fast"]} />
+                <SummaryCard subtitle="Inside summary">
+                  <svg id="in-summary" viewBox="0 0 360 180" width="100%">
+                    <rect width="360" height="180" />
+                  </svg>
+                </SummaryCard>
+                <svg id="custom" viewBox={wide ? "0 0 460 220" : "0 0 340 220"} width="100%">
                   <rect width="340" height="220" />
+                </svg>
+                <svg id="small-vb" viewBox="0 0 100 60" width="100%">
+                  <rect width="100" height="60" />
+                </svg>
+                <svg id="pixel" viewBox="0 0 24 24" width="200" height="200">
+                  <rect width="24" height="24" />
                 </svg>
                 <svg id="explicit" viewBox="0 0 340 220" width="100%" style={{ maxWidth: 420 }}>
                   <rect width="340" height="220" />
                 </svg>
+                <Button label="Widen" onClick={() => setWide(true)} />
               </Section>
             );
           }
@@ -267,10 +282,30 @@ it("caps custom inline SVGs at their viewBox width so wide desktop chats do not 
       await flush();
     });
     const custom = document.querySelector<SVGSVGElement>("#custom")!;
+    const inSummary = document.querySelector<SVGSVGElement>("#in-summary")!;
+    const smallVb = document.querySelector<SVGSVGElement>("#small-vb")!;
+    const pixel = document.querySelector<SVGSVGElement>("#pixel")!;
     const explicit = document.querySelector<SVGSVGElement>("#explicit")!;
+    const deltaArrow = document.querySelector<SVGSVGElement>(".rk-delta-arrow")!;
+    const listMarker = document.querySelector<SVGSVGElement>(".rk-li-mark")!;
+
     expect(custom.style.maxWidth).toBe("340px");
     expect(custom.style.height).toBe("auto");
+    expect(inSummary.style.maxWidth).toBe("360px");
+    expect(smallVb.style.maxWidth).toBe("320px");
+    expect(pixel.style.maxWidth).toBe("");
+    expect(pixel.style.marginInline).toBe("");
     expect(explicit.style.maxWidth).toBe("420px");
+    expect(deltaArrow.style.maxWidth).toBe("");
+    expect(deltaArrow.style.marginInline).toBe("");
+    expect(listMarker.style.maxWidth).toBe("");
+    expect(listMarker.style.marginInline).toBe("");
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>("button")!.click();
+      await flush();
+    });
+    expect(custom.style.maxWidth).toBe("460px");
   } finally {
     document.documentElement.removeAttribute("data-inline");
   }

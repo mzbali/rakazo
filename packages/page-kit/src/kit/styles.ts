@@ -159,9 +159,8 @@ body{font-size:1rem}
 [data-inline] .rk-table th,[data-inline] .rk-table td{padding:.65rem .5rem}
 [data-inline] .rk-table tr>:first-child{padding-inline-start:0}
 [data-inline] .rk-table tr>:last-child{padding-inline-end:0}
-.rk-table th{font-size:1rem;line-height:1.3;font-weight:600;color:var(--foreground);background:var(--background)}
-[data-inline] .rk-table th{font-size:.9375rem;background:transparent}
-.rk-section[data-card] .rk-table th,.rk-summary-card .rk-table th{background:var(--rk-card-bg)}
+.rk-table th{font-size:1rem;line-height:1.3;font-weight:600;color:var(--foreground);background:var(--rk-canvas)}
+[data-inline] .rk-table th{font-size:.9375rem}
 .rk-table-scroll[data-long] thead th{position:sticky;top:0;z-index:1;box-shadow:0 1px 0 var(--rk-line)}
 .rk-table tr>:first-child{border-left:0}
 .rk-table tbody tr:hover td{background:var(--rk-hover)}

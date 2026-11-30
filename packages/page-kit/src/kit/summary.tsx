@@ -15,17 +15,20 @@ function toneClass(tone: unknown): string | undefined {
   return `rk-tone-${tone === "info" ? "accent" : tone}`;
 }
 
+function isValidPart(value: unknown): boolean {
+  if (value == null || typeof value === "boolean") return true;
+  if (typeof value === "string") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every(isValidPart);
+  return isValidElement(value);
+}
+
 function show(value: unknown): ReactNode {
   if (value == null || typeof value === "boolean") return null;
   if (typeof value === "string") return value;
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
   if (Array.isArray(value)) {
-    const parts = value.map(show);
-    return parts.every(
-      (part) => part == null || typeof part === "string" || typeof part === "number",
-    )
-      ? parts
-      : null;
+    return value.every(isValidPart) ? value.map(show) : null;
   }
   return isValidElement(value) ? value : null;
 }
@@ -227,10 +230,10 @@ export const SUMMARY_CSS = `
 .rk-summary-metric-label{font-size:13px;line-height:18px;color:var(--rk-secondary);overflow-wrap:anywhere}
 .rk-summary-metric-value{font-size:17px;line-height:22px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .rk-summary-metric-detail{font-size:12px;line-height:16px;color:var(--rk-secondary);overflow-wrap:anywhere}
-.rk-summary-strip{display:grid;grid-template-columns:repeat(var(--rk-strip-cols,6),minmax(0,1fr));gap:6px;min-width:0}
+.rk-summary-strip{display:grid;grid-template-columns:repeat(var(--rk-strip-cols,6),minmax(44px,1fr));gap:6px;min-width:0;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.rk-summary-strip::-webkit-scrollbar{display:none}
 .rk-summary-strip[data-divided]{padding-top:16px;border-top:1px solid var(--rk-hairline)}
-.rk-summary-strip[data-scroll]{display:flex;gap:14px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
-.rk-summary-strip[data-scroll]::-webkit-scrollbar{display:none}
+.rk-summary-strip[data-scroll]{display:flex;gap:14px}
 .rk-summary-strip[data-scroll] .rk-summary-slot{flex:0 0 auto;min-width:48px}
 .rk-summary-slot{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;min-width:0}
 .rk-summary-slot-label{font-size:12px;line-height:16px;color:var(--rk-secondary);white-space:nowrap}

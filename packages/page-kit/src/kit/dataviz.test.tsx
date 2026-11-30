@@ -533,6 +533,25 @@ describe("charts", () => {
     const outer = root.querySelector<SVGCircleElement>(".rk-venn-set")!;
     expect(Number(outer.getAttribute("r"))).toBeLessThanOrEqual(148);
     expect(Number(root.querySelector("svg")!.getAttribute("height"))).toBeLessThanOrEqual(320);
+
+    const deep = mount(
+      <Venn
+        nested
+        sets={[
+          { label: "All problems", count: 100 },
+          { label: "NP problems", note: "Quick to check", count: 40 },
+          { label: "Polynomial time", note: "Quick to solve", count: 12, tone: "success" },
+        ]}
+      />,
+    );
+    const circles = [...deep.querySelectorAll<SVGCircleElement>(".rk-venn-set")];
+    const inner = circles[2]!;
+    const innerBottom = Number(inner.getAttribute("cy")) + Number(inner.getAttribute("r"));
+    const innerTexts = [...deep.querySelectorAll<SVGTextElement>("g:last-of-type text")];
+    for (const textEl of innerTexts) {
+      const y = Number(textEl.getAttribute("y"));
+      expect(y).toBeLessThanOrEqual(innerBottom);
+    }
   });
 
   it("centres a single nested circle and keeps an unknown tone monochrome", () => {

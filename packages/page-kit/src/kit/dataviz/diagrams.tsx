@@ -30,8 +30,9 @@ function toneColor(tone: unknown): string | undefined {
 const NESTED_NAME = 16;
 const NESTED_NOTE = 12.5;
 const NESTED_MIN = 11;
-/** Cap the outer circle so desktop chat columns do not blow a 2-set Venn up to 670px tall. */
+/** Cap the outer circle so desktop chat columns do not blow a nested Venn up to 670px tall. */
 const NESTED_MAX_RADIUS = 148;
+const NESTED_MAX_RADIUS_DEEP = 168;
 /** Weight 650 is wider than the chart measure, which assumes regular type. */
 const NESTED_BOLD = 1.15;
 /** Space between a nested label and the stroke, so a name does not sit on the ring. */
@@ -112,20 +113,35 @@ function fitNestedLines(
   last: boolean,
   start: number,
   weight: number,
-): { lines: string[]; size: number; y: number; room: number } {
+  noteText = "",
+  hasCount = false,
+): { lines: string[]; size: number; y: number; room: number; note: string[]; noteSize: number } {
   const words = label.trim();
-  if (!words) return { lines: [], size: start, y: cy, room: radius };
+  const noteTrimmed = noteText.trim();
+  if (!words && !noteTrimmed) {
+    return { lines: [], size: start, y: cy, room: radius, note: [], noteSize: NESTED_NOTE };
+  }
   let size = start;
-  let chosen = { lines: [words], size, y: cy, room: radius * 2 };
+  let chosen = {
+    lines: words ? [words] : [],
+    size,
+    y: cy,
+    room: radius * 2,
+    note: noteTrimmed ? [noteTrimmed] : [],
+    noteSize: NESTED_NOTE,
+  };
   while (size >= NESTED_MIN) {
     const measure = size * weight;
+    const noteSize = Math.min(NESTED_NOTE, size);
     const fromCentre = last ? 0 : radius - (NESTED_PAD + size * 0.8);
     const room = Math.max(16, chordWidth(radius, fromCentre) - NESTED_PAD * 2);
-    const lines = wrapWords(words, room, measure);
-    const block = Math.max(lines.length, 1) * size;
+    const lines = words ? wrapWords(words, room, measure) : [];
+    const note = noteTrimmed ? wrapWords(noteTrimmed, room, noteSize).slice(0, 2) : [];
+    const extraHeight = last ? (note.length + (hasCount ? 1 : 0)) * noteSize : 0;
+    const block = Math.max(lines.length, 1) * size + extraHeight;
     const y = last ? cy - block / 2 + size * 0.8 : cy - radius + NESTED_PAD + size * 0.8;
-    chosen = { lines, size, y, room };
-    const inside = lines.every((line, index) => {
+    chosen = { lines, size, y, room, note, noteSize };
+    const nameInside = lines.every((line, index) => {
       const baseline = y + index * size;
       const top = baseline - size * 0.8;
       const bottom = baseline + size * 0.22;
@@ -137,7 +153,23 @@ function fitNestedLines(
       );
       return textWidth(line, measure) <= tight - NESTED_PAD * 2 + 0.5;
     });
-    if (inside) return chosen;
+    const noteStart = y + lines.length * size;
+    const extraInside =
+      !last ||
+      (note.every((line, index) => {
+        const baseline = noteStart + index * noteSize;
+        const top = baseline - noteSize * 0.8;
+        const bottom = baseline + noteSize * 0.22;
+        if (top < cy - radius + 1 || bottom > cy + radius - 1) return false;
+        const tight = Math.min(
+          chordWidth(radius, top - cy),
+          chordWidth(radius, baseline - cy),
+          chordWidth(radius, bottom - cy),
+        );
+        return textWidth(line, noteSize) <= tight - NESTED_PAD * 2 + 0.5;
+      }) &&
+        (!hasCount || noteStart + note.length * noteSize + noteSize * 0.22 <= cy + radius - 1));
+    if (nameInside && extraInside) return chosen;
     size -= 1;
   }
   return chosen;
@@ -150,7 +182,8 @@ function nestedCircles(
   count: (set: VennSet) => number | undefined,
   words: Words,
 ) {
-  const outer = Math.min(NESTED_MAX_RADIUS, Math.max(48, (width - 16) / 2));
+  const cap = shown.length >= 3 ? NESTED_MAX_RADIUS_DEEP : NESTED_MAX_RADIUS;
+  const outer = Math.min(cap, Math.max(48, (width - 16) / 2));
   const placed = nestedLayout(shown, outer, count);
   const cx = width / 2;
   const height = Math.round(outer * 2 + 20);
@@ -200,6 +233,7 @@ function nestedCircles(
       {placed.map(({ r, cy: centre }, i) => {
         const set = shown[i]!;
         const last = i === placed.length - 1;
+        const total = count(set);
         const name = fitNestedLines(
           text(set.label),
           r,
@@ -207,10 +241,11 @@ function nestedCircles(
           last,
           outer >= 56 ? NESTED_NAME : 16,
           NESTED_BOLD,
+          text(set.note),
+          total !== undefined,
         );
-        const note = wrapWords(text(set.note), name.room, NESTED_NOTE).slice(0, 2);
-        const total = count(set);
-        const noteSize = NESTED_NOTE;
+        const note = name.note;
+        const noteSize = name.noteSize;
         const y = name.y;
         const noteY = y + name.lines.length * name.size;
         const countY = noteY + note.length * noteSize;

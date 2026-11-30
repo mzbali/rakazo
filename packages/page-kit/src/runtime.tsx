@@ -143,33 +143,34 @@ function reportHeight(host: HTMLElement) {
 }
 
 const KIT_SVG_ANCESTOR =
-  ".rk-chart,.rk-diagram,.rk-pie,.rk-rings,.rk-icon,.rk-stars,.rk-check,.rk-callout,.rk-spark,.rk-matrix,.rk-legend-list,.rk-equation,.rk-stage-path,.rk-timeline,.rk-section-toggle,.rk-watch,.rk-linkcard,.rk-summary-card";
+  ".rk-chart,.rk-diagram,.rk-pie,.rk-rings,.rk-icon,.rk-stars,.rk-check,.rk-callout,.rk-spark,.rk-matrix,.rk-legend-list,.rk-equation,.rk-stage-path,.rk-timeline,.rk-section-toggle,.rk-watch,.rk-linkcard,.rk-summary-hero-icon,.rk-summary-slot-icon,.rk-source-chip";
+const MIN_FLUID_SVG_CAP = 320;
 
 /**
- * Custom SVGs written with `viewBox="0 0 340 220" width="100%"` stretch to 2x on wide desktop
- * chat columns, making diagrams look giant. Cap them at their viewBox's 1:1 coordinate width so
- * they shrink on phones and stay crisp on desktop.
+ * Custom fluid-width SVGs (`viewBox="0 0 340 220" width="100%"`) stretch to 2x on wide desktop
+ * chat columns, making diagrams look giant. Cap them at their viewBox's 1:1 coordinate width
+ * (floored at 320px for small coordinate systems) so they shrink on phones and stay crisp on
+ * desktop without touching kit SVGs or pixel-sized drawings.
  */
 function capInlineSvgs(host: HTMLElement) {
   if (!document.documentElement.hasAttribute("data-inline")) return;
   for (const svg of host.querySelectorAll("svg[viewBox]")) {
-    if (!(svg instanceof SVGElement) || svg.dataset.rkSvgCapped) continue;
-    if (svg.closest(KIT_SVG_ANCESTOR)) continue;
-    if (svg.style.maxWidth) {
-      svg.dataset.rkSvgCapped = "1";
-      continue;
-    }
+    if (!(svg instanceof SVGElement)) continue;
+    if (svg.matches('[class*="rk-"]') || svg.closest(KIT_SVG_ANCESTOR)) continue;
+    const fluid = svg.getAttribute("width") === "100%" || svg.style.width === "100%";
+    if (!fluid) continue;
+    const prevCap = svg.dataset.rkSvgCap;
+    if (svg.style.maxWidth && svg.style.maxWidth !== prevCap) continue;
     const parts = svg
       .getAttribute("viewBox")
       ?.trim()
       .split(/[\s,]+/);
     const vbWidth = Number(parts?.[2]);
     if (!(vbWidth > 0)) continue;
-    svg.dataset.rkSvgCapped = "1";
-    svg.style.maxWidth = `${Math.ceil(vbWidth)}px`;
-    if (!svg.style.height && (svg.getAttribute("width") === "100%" || svg.style.width === "100%")) {
-      svg.style.height = "auto";
-    }
+    const cap = `${Math.max(MIN_FLUID_SVG_CAP, Math.ceil(vbWidth))}px`;
+    if (svg.style.maxWidth !== cap) svg.style.maxWidth = cap;
+    if (prevCap !== cap) svg.dataset.rkSvgCap = cap;
+    if (!svg.style.height) svg.style.height = "auto";
     if (!svg.style.display) svg.style.display = "block";
     if (!svg.style.marginInline) svg.style.marginInline = "auto";
   }
@@ -180,7 +181,12 @@ function Measured({ host, children }: { host: HTMLElement; children: ReactNode }
   useLayoutEffect(() => {
     capInlineSvgs(host);
     const observer = new MutationObserver(() => capInlineSvgs(host));
-    observer.observe(host, { childList: true, subtree: true });
+    observer.observe(host, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["viewBox", "width", "style"],
+    });
     reportHeight(host);
     return () => observer.disconnect();
   }, [host]);

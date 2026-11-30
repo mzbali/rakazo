@@ -53,4 +53,19 @@ describe("SummaryCard", () => {
     expect(markup).toContain('data-scroll="true"');
     expect(html(<SummaryCard />)).toBe("");
   });
+
+  it("renders mixed text and React element arrays while dropping unsupported objects", () => {
+    const markup = html(
+      <SummaryCard
+        hero={{ value: ["12°C", <em key="feels"> feels 10°C</em>] }}
+        metrics={[
+          { label: "Valid", value: ["10", <strong key="u"> mph</strong>] },
+          { label: "Bad", value: { invalid: true } as never },
+        ]}
+      />,
+    );
+    expect(markup).toContain("12°C<em> feels 10°C</em>");
+    expect(markup).toContain("10<strong> mph</strong>");
+    expect(markup).not.toContain("invalid");
+  });
 });

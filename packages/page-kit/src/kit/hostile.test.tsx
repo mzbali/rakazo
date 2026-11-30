@@ -18,6 +18,7 @@ import * as media from "./media.js";
 import * as news from "./news.js";
 import * as practice from "./practice.js";
 import * as products from "./products.js";
+import * as summary from "./summary.js";
 import * as text from "./text.js";
 
 const modules = {
@@ -31,7 +32,16 @@ const modules = {
   ...layout,
   ...practice,
 };
-const kit = { ...modules, ...icon, ...media, ...news, ...compare, ...products, ...text };
+const kit = {
+  ...modules,
+  ...icon,
+  ...media,
+  ...news,
+  ...compare,
+  ...products,
+  ...summary,
+  ...text,
+};
 type Props<K extends PageKitComponentName> = ComponentProps<(typeof kit)[K]>;
 
 // Every list or object prop of the kit, with the fields its items carry. A page's code is
@@ -39,6 +49,12 @@ type Props<K extends PageKitComponentName> = ComponentProps<(typeof kit)[K]>;
 const SHAPED: { [K in PageKitComponentName]?: { [P in keyof Props<K>]?: readonly string[] } } = {
   Page: { palette: [], sources: [] },
   Metrics: { metrics: ["value", "label", "tone", "detail", "delta", "better", "trend", "icon"] },
+  SummaryCard: {
+    hero: ["value", "detail", "icon", "tone"],
+    metrics: ["label", "value", "detail", "tone", "icon"],
+    strip: ["label", "value", "icon", "note", "tone"],
+    sources: ["name", "href"],
+  },
   Properties: { items: ["label", "value", "icon"] },
   Rows: { rows: ["title", "lead", "detail", "meta", "status", "icon"] },
   Steps: { steps: ["title", "detail", "icon"] },

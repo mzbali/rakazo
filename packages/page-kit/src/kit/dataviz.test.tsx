@@ -527,6 +527,14 @@ describe("charts", () => {
     expect(linesOf(names[1]!)).toBe("P: also quick to solve");
   });
 
+  it("caps a nested Venn's outer radius on wide desktop chat columns", () => {
+    stubWidth(680);
+    const root = mount(<Venn nested sets={[{ label: "NP" }, { label: "P", tone: "success" }]} />);
+    const outer = root.querySelector<SVGCircleElement>(".rk-venn-set")!;
+    expect(Number(outer.getAttribute("r"))).toBeLessThanOrEqual(148);
+    expect(Number(root.querySelector("svg")!.getAttribute("height"))).toBeLessThanOrEqual(320);
+  });
+
   it("centres a single nested circle and keeps an unknown tone monochrome", () => {
     stubWidth(560);
     const root = mount(

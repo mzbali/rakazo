@@ -5,7 +5,7 @@ import { objectItems } from "./items.js";
 import { useWords } from "./labels.js";
 import { imageSource, Picture, text } from "./media.js";
 
-type Source = string | { name?: string; href?: string };
+export type Source = string | { name?: string; href?: string };
 
 type NewsItem = {
   title?: string;
@@ -36,7 +36,7 @@ function readSources(list: unknown): { name: string; href?: string }[] {
 }
 
 /** The first source as a small pill, with how many others stand behind it ("Reuters +1"). */
-function SourceChip({ sources }: { sources?: unknown }) {
+export function SourceChip({ sources }: { sources?: unknown }) {
   const openLink = useOpenViaHost();
   const words = useWords();
   const [first, ...others] = readSources(sources);

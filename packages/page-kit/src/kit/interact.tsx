@@ -650,7 +650,7 @@ input[type="range"]::-moz-range-progress{background:transparent}
 .rk-result{display:flex;flex-direction:column;gap:4px;min-width:0}
 .rk-result[data-inset]{padding:16px;border-radius:12px;background:color-mix(in srgb,var(--foreground) 6%,transparent)}
 .rk-result-label,.rk-result-note,.rk-result-row-label{font-size:13px;line-height:18px;color:var(--rk-secondary)}
-.rk-result-value{display:flex;align-items:baseline;gap:6px;font-size:40px;line-height:1.1;font-weight:650;letter-spacing:-0.02em;font-variant-numeric:tabular-nums}
+.rk-result-value{display:flex;align-items:baseline;gap:6px;font-size:32px;line-height:1.15;font-weight:650;letter-spacing:-0.02em;font-variant-numeric:tabular-nums}
 .rk-result-unit{font-size:16px;line-height:22px;font-weight:500;color:var(--rk-secondary)}
 .rk-result[data-tone="success"] .rk-result-value{color:var(--rk-success)}
 .rk-result[data-tone="warning"] .rk-result-value{color:var(--rk-warning)}

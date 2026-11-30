@@ -140,13 +140,21 @@ function Metrics({ element, surface }: { element: VisualElement; surface: Surfac
   const rows: Metric[][] = [];
   for (let at = 0; at < metrics.length; at += columns) rows.push(metrics.slice(at, at + columns));
   return (
-    <View style={styles.metrics}>
+    <View
+      style={[
+        styles.metrics,
+        {
+          backgroundColor: surface.palette.card,
+          borderColor: mixHex(surface.palette.foreground, surface.palette.background, 9),
+        },
+      ]}
+    >
       {rows.map((row, rowIndex) => (
         <View key={rowIndex} style={styles.metricRow}>
           {Array.from({ length: columns }, (_, index) => {
             const metric = row[index];
             return (
-              <View key={index} style={[styles.metric, { borderColor: surface.palette.border }]}>
+              <View key={index} style={styles.metric}>
                 {metric ? (
                   <>
                     <Text style={[styles.metricLabel, { color: surface.palette.mutedForeground }]}>
@@ -265,9 +273,10 @@ function CycleDiagram({ element, surface }: { element: VisualElement; surface: S
   const high = cycle.height + pad * 2;
   const scale = surface.width > 0 ? Math.min(1, surface.width / full) : 1;
   const palette = surface.palette;
-  const plainFill = mixHex(palette.foreground, palette.background, 6);
-  const focusFill = mixHex(palette.success, palette.background, visualLanguage.focusFill);
-  const focusStroke = mixHex(palette.success, palette.background, visualLanguage.focusStrokeMix);
+  const canvas = palette.card;
+  const plainFill = mixHex(palette.foreground, canvas, 6);
+  const focusFill = mixHex(palette.success, canvas, visualLanguage.focusFill);
+  const focusStroke = mixHex(palette.success, canvas, visualLanguage.focusStrokeMix);
   const caption = [
     cycle.nodes.map((node) => node.lines.map((line) => line.text).join(" ")).join(", "),
     cycle.center.map((line) => line.text).join(" "),
@@ -293,7 +302,7 @@ function CycleDiagram({ element, surface }: { element: VisualElement; surface: S
               width={zone.box.width}
               height={zone.box.height}
               rx={16}
-              fill={mixHex(color, palette.background, 10)}
+              fill={mixHex(color, canvas, 10)}
             />
             <SvgText
               x={zone.label.x}
@@ -346,7 +355,7 @@ function CycleDiagram({ element, surface }: { element: VisualElement; surface: S
               y={flow.label.y}
               size={flow.label.size}
               color={palette.mutedForeground}
-              halo={palette.background}
+              halo={canvas}
               anchor={flow.label.anchor}
               weight="500"
             >
@@ -357,15 +366,11 @@ function CycleDiagram({ element, surface }: { element: VisualElement; surface: S
       })}
       {cycle.nodes.map((node) => {
         const tone = toneColor(surface, node.tone);
-        const fill = node.focused
-          ? focusFill
-          : tone
-            ? mixHex(tone, palette.background, 12)
-            : plainFill;
+        const fill = node.focused ? focusFill : tone ? mixHex(tone, canvas, 12) : plainFill;
         const stroke = node.focused
           ? focusStroke
           : tone
-            ? mixHex(tone, palette.background, visualLanguage.focusStrokeMix)
+            ? mixHex(tone, canvas, visualLanguage.focusStrokeMix)
             : palette.border;
         return (
           <G key={node.id}>
@@ -387,7 +392,7 @@ function CycleDiagram({ element, surface }: { element: VisualElement; surface: S
                 y={line.y}
                 size={line.size}
                 color={palette.foreground}
-                halo={palette.background}
+                halo={canvas}
                 anchor={line.anchor}
               >
                 {line.text}
@@ -423,7 +428,7 @@ function CycleDiagram({ element, surface }: { element: VisualElement; surface: S
           y={line.y}
           size={line.size}
           color={palette.mutedForeground}
-          halo={palette.background}
+          halo={canvas}
           anchor={line.anchor}
           weight="500"
         >
@@ -489,12 +494,13 @@ export function Diagram({ element, surface }: { element: VisualElement; surface:
   // The drawing scales down to the column and never up, so text keeps its drawn size.
   const scale = surface.width > 0 ? Math.min(1, surface.width / full) : 1;
   const palette = surface.palette;
+  const canvas = palette.card;
   const line = palette.faintForeground;
   const series = tones(surface);
   const seriesColors = [series.c1, series.c2, series.c3, series.c4, series.c5];
-  const nodeFill = mixHex(palette.foreground, palette.background, 6);
-  const focusFill = mixHex(palette.success, palette.background, visualLanguage.focusFill);
-  const focusStroke = mixHex(palette.success, palette.background, visualLanguage.focusStrokeMix);
+  const nodeFill = mixHex(palette.foreground, canvas, 6);
+  const focusFill = mixHex(palette.success, canvas, visualLanguage.focusFill);
+  const focusStroke = mixHex(palette.success, canvas, visualLanguage.focusStrokeMix);
   return (
     <Svg
       width={full * scale}
@@ -530,7 +536,7 @@ export function Diagram({ element, surface }: { element: VisualElement; surface:
                 fontSize={12}
                 fill="none"
                 textAnchor="middle"
-                stroke={palette.background}
+                stroke={canvas}
                 strokeWidth={5}
                 strokeLinejoin="round"
                 accessible={false}
@@ -595,7 +601,7 @@ export function Diagram({ element, surface }: { element: VisualElement; surface:
                   DETAIL_LINE * (index + 0.5) +
                   4
                 }
-                fontSize={14}
+                fontSize={visualLanguage.detailSize}
                 fill={palette.mutedForeground}
                 textAnchor="middle"
               >
@@ -697,7 +703,7 @@ function Tabs({ element, surface }: { element: VisualElement; surface: Surface }
   );
 }
 
-/** The web fence cards a figure with `.rk-frame`: padding 16, radius 16, a 1px 15% line. */
+/** The web fence cards a figure with `.rk-frame`: elevated surface, padding 18, radius 20, subtle 9% hairline. */
 function framed(surface: Surface): Surface {
   const inset = visualLanguage.cardPadding * 2 + 2;
   return { ...surface, width: Math.max(0, surface.width - inset) };
@@ -709,7 +715,8 @@ function figureCard(surface: Surface, caption: string, children: ReactNode) {
       style={[
         styles.figure,
         {
-          borderColor: mixHex(surface.palette.foreground, surface.palette.background, 15),
+          backgroundColor: surface.palette.card,
+          borderColor: mixHex(surface.palette.foreground, surface.palette.background, 9),
         },
       ]}
     >
@@ -869,23 +876,24 @@ const styles = StyleSheet.create({
   },
   stepNumberText: { fontSize: 14, fontWeight: "500" },
   stepText: { flex: 1 },
-  metrics: { gap: 12 },
-  metricRow: { flexDirection: "row", gap: 12 },
+  metrics: {
+    gap: 14,
+    borderWidth: 1,
+    borderRadius: visualLanguage.metricRadius,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+  },
+  metricRow: { flexDirection: "row", gap: 18 },
   metric: {
     flex: 1,
     minWidth: 0,
-    borderWidth: 1,
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
   },
   metricLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "400",
   },
-  metricValue: { fontSize: 40, lineHeight: 44, fontWeight: "600", marginTop: 6 },
+  metricValue: { fontSize: 19, lineHeight: 24, fontWeight: "600", marginTop: 2 },
   gridRow: { flexDirection: "row", gap: GRID_GAP },
   gridCell: { flex: 1, minWidth: 0 },
   figure: {

@@ -59,6 +59,7 @@ const PHOTOS = `export default () => <Section><Image src="rakazo-image:1" alt="C
 const NEWS = `export default () => <Section><NewsRows items={[{label: "France", title: "T", image: "rakazo-image:1"}]} /><Upcoming items={[{date: "2027-03-04", title: "Vote"}]} /></Section>;`;
 const NEWS_TABLE = `export default () => <Section><Table columns={["Country"]} rows={[["France"]]} /></Section>;`;
 const COMPARE = `export default () => <Section><Compare items={[{title: "A", image: "rakazo-image:1"}, {title: "B", image: "rakazo-image:2"}]} rows={[{label: "Battery", values: ["24 h", "18 h"], best: 0}]} /></Section>;`;
+const WEATHER = `export default () => <SummaryCard subtitle="Bristol" hero={{icon: "cloud-rain", value: "12°C", detail: "Rain"}} metrics={[{label: "Wind", value: "12 mph"}]} />;`;
 const PROSE_ONLY = `export default () => <Section><Text>Words</Text></Section>;`;
 
 const definition = (id: string): VisualCase => VISUAL_DEFINITIONS.find((d) => d.id === id)!;
@@ -180,6 +181,14 @@ describe("gradeVisuals", () => {
     expect(failed(gradeVisuals(phones, evidence([onePhoto])))).toContain(
       "first call places at least 2 photos",
     );
+  });
+
+  it("wants a weather brief drawn with SummaryCard, not plain prose", () => {
+    const weather = definition("shape-weather");
+    expect(failed(gradeVisuals(weather, evidence([visual(WEATHER)])))).toEqual([]);
+    expect(failed(gradeVisuals(weather, evidence([visual(PROSE_ONLY)])))).toEqual([
+      "uses SummaryCard",
+    ]);
   });
 
   it("keeps a plain fact plain", () => {

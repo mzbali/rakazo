@@ -37,7 +37,7 @@ it("uses the enclosing visual card and pins leading cells only during horizontal
     "[data-inline] .rk-table-scroll{mask-image:none;-webkit-mask-image:none}",
   );
   expect(PAGE_STYLES).toContain(
-    "[data-inline] .rk-table-scroll[data-fade-start] tr>:first-child:not([colspan]),[data-inline] .rk-table-scroll[data-fade-end] tr>:first-child:not([colspan]){position:sticky;inset-inline-start:0;z-index:1;background:var(--background)}",
+    "[data-inline] .rk-table-scroll[data-fade-start] tr>:first-child:not([colspan]),[data-inline] .rk-table-scroll[data-fade-end] tr>:first-child:not([colspan]){position:sticky;inset-inline-start:0;z-index:1;background:var(--rk-canvas)}",
   );
   expect(PAGE_STYLES).not.toContain(
     "[data-inline] .rk-table-scroll tr>:first-child{position:sticky",

@@ -521,7 +521,7 @@ export function userTurnInstructions(parts: {
       ? offeredBuiltinClause(
           parts.disabledBuiltinTools,
           "skill_read",
-          'For a list, comparison, plan, ranking, recipe or symptom check, read the "Visual answers" skill first.',
+          'For weather, a forecast, a travel or status brief, finance, sports, a list, comparison, plan, ranking, recipe or symptom check, read the "Visual answers" skill first.',
         )
       : undefined,
     parts.taughtSkillsLine,
